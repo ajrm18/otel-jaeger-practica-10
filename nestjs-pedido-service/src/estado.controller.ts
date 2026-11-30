@@ -9,6 +9,9 @@ const DESTINOS: Record<string, string> = {
   pago: 'PAGO_HEALTH_URL',
   notificaciones: 'NOTIFICACIONES_HEALTH_URL',
   orquestador: 'ORQUESTADOR_HEALTH_URL',
+  // Semana 10 (auditoría P10-06): Jaeger también duerme en Render; si no despierta antes de la
+  // demo, las primeras trazas se pierden mientras arranca.
+  jaeger: 'JAEGER_HEALTH_URL',
 };
 
 @Controller()

@@ -77,6 +77,9 @@ services:
         value: https://ajrm18-p10-pago.onrender.com/health
       - key: NOTIFICACIONES_HEALTH_URL
         value: https://ajrm18-p10-notificaciones.onrender.com/health
+      # Auditoría P10-06: también se despierta Jaeger antes de la demo.
+      - key: JAEGER_HEALTH_URL
+        value: https://ajrm18-p10-jaeger.onrender.com/salud
 
   - type: web
     name: ajrm18-p10-inventario
