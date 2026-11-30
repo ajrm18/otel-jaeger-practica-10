@@ -1,0 +1,50 @@
+# Evidencia de la nube (Render free, Oregon) · 2026-11-30T05:05:28.393Z
+# Commit desplegado en los 6 servicios: d94caa3 · CloudAMQP practica-10 · Neon practica-10
+# Peticiones hechas con fetch de Node 26 (curl.exe de esta PC falla con código 000: R25).
+
+## URLs públicas y health checks
+https://ajrm18-p10-jaeger.onrender.com/salud -> 200 {"start_time":"2026-11-30T04:56:08.596715864Z","healthy":true,"status":"StatusOK","status_time":"2026-11-30T04:56:08.601289946Z","attributes
+https://ajrm18-p10-jaeger.onrender.com/ -> 200 (HTML de la UI)
+https://ajrm18-p10-pedido.onrender.com/health -> 200 {"status":"ok","service":"pedido-service","queue":"pedido_queue"}
+https://ajrm18-p10-pedido.onrender.com/estado-servicios -> 200 {"pedido":"ok","inventario":"ok","pago":"ok","notificaciones":"ok","orquestador":"no configurado"}
+https://ajrm18-p10-inventario.onrender.com/health -> 200 {"status":"ok","service":"inventario-service","queue":"inventario_queue"}
+https://ajrm18-p10-pago.onrender.com/health -> 200 {"status":"ok","service":"pago-service","queue":"pago_queue"}
+https://ajrm18-p10-notificaciones.onrender.com/health -> 200 {"status":"ok","service":"notificaciones-service","queue":"notificaciones_queue"}
+https://ajrm18-p10-productos-api.onrender.com/api/v1/health -> 200 {"status":"ok","baseDatos":"conectada"}
+https://ajrm18-p10-productos-api.onrender.com/api/v1/productos -> 200 [{"id":1,"nombre":"Teclado mecanico","precio":45.5,"categoria":null},{"id":2,"nombre":"Mouse inalambrico","precio":19.99,"categoria":null},{
+
+## Proxy de Jaeger (Caddy)
+POST /v1/traces sin x-otlp-token -> 401
+POST /v1/traces con token incorrecto -> 401
+POST /v1/metrics -> 404
+GET /api/ai/mcp/ -> 404
+GET /api/v3/services -> {"services":["nestjs-pedido-service","nestjs-productos-api","nestjs-inventario-service","nestjs-pago-service","nestjs-notificaciones-service"]}
+(con el token correcto exportan los 5 servicios: ver la lista de servicios de arriba)
+
+## Productos cargados en Neon practica-10 (la base estaba vacía)
+POST /api/v1/productos -> 201 x3: Teclado mecanico 45.5, Mouse inalambrico 19.99, Monitor 24 159
+
+## verificar-trazas contra las URLs públicas
+$ node scripts/verificar-trazas.mjs --jaeger https://ajrm18-p10-jaeger.onrender.com --pedido https://ajrm18-p10-pedido.onrender.com --productos https://ajrm18-p10-productos-api.onrender.com
+# verificar-trazas · Jaeger https://ajrm18-p10-jaeger.onrender.com · Pedido https://ajrm18-p10-pedido.onrender.com · productos-api https://ajrm18-p10-productos-api.onrender.com
+# 2026-11-30T05:03:53.019Z
+       tráfico: GET https://ajrm18-p10-productos-api.onrender.com/api/v1/productos -> HTTP 200
+[PASS] 1. Hay trazas de nestjs-productos-api
+       4 trazas; ej. b2a568e0b3fda7aca381e7451e01c21c con span SERVER "GET /api/v1/productos"
+[PASS] 2. Los 4 servicios aparecen en una sola traza
+       traceID 323fcd2a4d0a8b06b4ead19773247515 (cid-9d14c7cc): 8 spans de 4 servicios
+[PASS] 3. Orden Pedido -> Inventario -> Pago -> Notificaciones (padre-hijo y startTime)
+       pedido -> inventario -> pago -> notificaciones
+[PASS] 4. Traza de compensación con ERROR en Pago (pago_fallido -> inventario_liberado)
+       traceID 187e09ed9505f004c6ed5c97f7068f49 (cid-8ce7e603, forzarFalloPago): Pago ERROR "Pago rechazado por la pasarela", 10 spans hasta "procesar inventario_liberado"
+[PASS] 5. Ningún servicio reporta como unknown_service
+       servicios en Jaeger: nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service, nestjs-pedido-service, nestjs-productos-api
+RESULTADO: PASS 5/5
+
+## 30 pedidos y percentiles en la nube: docs/mediciones-sli.md (sección 'nube')
+17 Creado, 13 Cancelado (compensación natural, PAGO_TASA_FALLO=0.4); 30/30 trazas completas con la cadena padre-hijo correcta.
+Traza total p50 13.1 ms / p95 21.1 ms / p99 23.1 ms; POST /pedidos visto desde Ecuador p50 167 ms (latencia de red).
+
+## Hallazgo de privacidad detectado aquí (P10, ver auditoría)
+Los spans HTTP SERVER guardan client.address = IP pública del cliente (X-Forwarded-For de Render) y la UI de
+Jaeger es pública: cualquiera ve la IP de quien llamó a la API. (Se comprobó con la IP propia; no se copia aquí.)

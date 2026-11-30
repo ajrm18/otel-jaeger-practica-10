@@ -40,11 +40,22 @@ Cada publicación crea un span `PRODUCER` (`publicar <patrón>`) que inyecta `tr
 | Recurso | URL |
 |---|---|
 | Repositorio | https://github.com/ajrm18/otel-jaeger-practica-10 |
-| Jaeger UI | _pendiente de despliegue_ |
-| Pedido: crear pedido | _pendiente_ (`POST /pedidos`) |
-| Pedido: health / despertar a todos | _pendiente_ (`/health`, `/estado-servicios`) |
-| productos-api | _pendiente_ (`/api/v1/productos`, `/api/v1/health`) |
-| Health de Inventario, Pago y Notificaciones | _pendiente_ (`/health`) |
+| Jaeger UI | https://ajrm18-p10-jaeger.onrender.com |
+| Jaeger: health del colector | https://ajrm18-p10-jaeger.onrender.com/salud |
+| Pedido: crear pedido | `POST` https://ajrm18-p10-pedido.onrender.com/pedidos |
+| Pedido: despertar a todos | https://ajrm18-p10-pedido.onrender.com/estado-servicios |
+| Pedido: health | https://ajrm18-p10-pedido.onrender.com/health |
+| productos-api | https://ajrm18-p10-productos-api.onrender.com/api/v1/productos |
+| productos-api: health (con la base) | https://ajrm18-p10-productos-api.onrender.com/api/v1/health |
+| Inventario: health | https://ajrm18-p10-inventario.onrender.com/health |
+| Pago: health | https://ajrm18-p10-pago.onrender.com/health |
+| Notificaciones: health | https://ajrm18-p10-notificaciones.onrender.com/health |
+
+Crear un pedido en la nube desde PowerShell:
+
+```powershell
+curl.exe -X POST https://ajrm18-p10-pedido.onrender.com/pedidos -H "Content-Type: application/json" -d "{\"productoId\":1,\"cantidad\":2}"
+```
 
 ## Antes de la demo
 
@@ -121,8 +132,8 @@ Si Jaeger no está disponible, los servicios siguen respondiendo. El SDK registr
 |---|---|---|
 | Local (Windows, Docker) | **PASS 5/5** | `docs/verificacion-local.txt` |
 | Clon limpio en `%TEMP%` | _pendiente_ | auditoría |
-| CI (GitHub Actions) | _pendiente del primer push_ | job `verificar-trazas` |
-| Nube (Render) | _pendiente_ | `docs/evidencia-nube.txt` |
+| CI (GitHub Actions) | **PASS 5/5** | job `verificar-trazas` |
+| Nube (Render) | **PASS 5/5** | `docs/evidencia-nube.txt` |
 
 Trazas de referencia (local): trace único `21e4811f55eff6934423522063e19924`, compensación natural `351065be56477bf210e5f41f7ab8b97e` y cuello de botella `c2dc9a7789931a7bddc24e3199a7e68b` (Inventario, 806 ms de 835 ms). El detalle está en `BITACORA.md`.
 
