@@ -8,7 +8,7 @@ import { envDetector, resourceFromAttributes } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import type { IncomingMessage } from 'node:http';
-import { crearDiagLogger, esRutaIgnorada, nombrarSpanHttp } from './tracing-utils';
+import { crearDiagLogger, esRutaIgnorada, limpiarCabecerasOtlp, nombrarSpanHttp } from './tracing-utils';
 
 const SERVICE_NAME = process.env.OTEL_SERVICE_NAME ?? 'nestjs-productos-api';
 
@@ -16,6 +16,13 @@ const SERVICE_NAME = process.env.OTEL_SERVICE_NAME ?? 'nestjs-productos-api';
 // OTEL_EXPORTER_OTLP_HEADERS="x-otlp-token=...", que el exportador lee solo.
 const OTLP_URL =
   process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? 'http://localhost:4318/v1/traces';
+
+// Cabeceras OTLP (token de Jaeger en la nube) limpias antes de que el exportador las lea.
+for (const clave of ['OTEL_EXPORTER_OTLP_HEADERS', 'OTEL_EXPORTER_OTLP_TRACES_HEADERS'] as const) {
+  const limpio = limpiarCabecerasOtlp(process.env[clave]);
+  if (limpio === undefined) delete process.env[clave];
+  else process.env[clave] = limpio;
+}
 
 // Solo trazas: NodeSDK activa por defecto también métricas y logs por OTLP, y Jaeger
 // responde 404 a /v1/metrics (se vio en la primera prueba). Se pueden reactivar por entorno.

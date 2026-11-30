@@ -5,6 +5,17 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 // Peticiones que no se trazan: health checks de Render (cada pocos segundos) = ruido.
 const RUTAS_IGNORADAS = new Set(['/health', '/api/v1/health']);
 
+/**
+ * OTEL_EXPORTER_OTLP_HEADERS ("clave=valor,clave=valor") sin espacios ni saltos de línea.
+ * El token se pega a mano en Render y Set-Clipboard de PowerShell agrega "\r\n": con eso
+ * la cabecera no coincide (401) o Node la rechaza por carácter inválido. Vacío -> undefined.
+ */
+export function limpiarCabecerasOtlp(valor: string | undefined): string | undefined {
+  if (valor === undefined) return undefined;
+  const limpio = valor.replace(/\s+/g, '');
+  return limpio === '' ? undefined : limpio;
+}
+
 export function esRutaIgnorada(url: string | undefined): boolean {
   return RUTAS_IGNORADAS.has((url ?? '').split('?')[0]);
 }

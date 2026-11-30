@@ -15,7 +15,8 @@
 
 	# OTLP/HTTP: solo con la cabecera x-otlp-token correcta (nadie más puede enviar trazas).
 	handle /v1/traces {
-		@autorizado header X-Otlp-Token {$OTLP_TOKEN}
+		# Entre comillas: el valor (ya limpiado en arrancar.sh) es un único token del Caddyfile.
+		@autorizado header X-Otlp-Token "{$OTLP_TOKEN}"
 		handle @autorizado {
 			reverse_proxy 127.0.0.1:4318
 		}

@@ -1,6 +1,12 @@
 import type { Span } from '@opentelemetry/api';
 import type { IncomingMessage } from 'node:http';
-import { crearDiagLogger, esRutaIgnorada, nombrarSpanHttp, resumirError } from './tracing-utils.js';
+import {
+  crearDiagLogger,
+  esRutaIgnorada,
+  limpiarCabecerasOtlp,
+  nombrarSpanHttp,
+  resumirError,
+} from './tracing-utils.js';
 
 describe('tracing-utils (Semana 10)', () => {
   it('ignora los health checks de Render, también con query string', () => {
@@ -51,5 +57,21 @@ describe('tracing-utils (Semana 10)', () => {
     const span = { setAttribute: vi.fn(), updateName: vi.fn() };
     nombrarSpanHttp(span as unknown as Span, { method: 'GET' } as IncomingMessage);
     expect(span.updateName).not.toHaveBeenCalled();
+  });
+});
+
+describe('limpiarCabecerasOtlp (token pegado a mano en Render)', () => {
+  it('quita el \r\n que agrega Set-Clipboard y los espacios', () => {
+    expect(limpiarCabecerasOtlp('x-otlp-token=abc123 \r\n')).toBe('x-otlp-token=abc123');
+    expect(limpiarCabecerasOtlp(' x-otlp-token = abc123 , otra=1\n')).toBe('x-otlp-token=abc123,otra=1');
+  });
+
+  it('sin variable o solo con espacios -> undefined (no se envía ninguna cabecera)', () => {
+    expect(limpiarCabecerasOtlp(undefined)).toBeUndefined();
+    expect(limpiarCabecerasOtlp(' \r\n\t')).toBeUndefined();
+  });
+
+  it('un valor ya limpio no cambia', () => {
+    expect(limpiarCabecerasOtlp('x-otlp-token=abc123')).toBe('x-otlp-token=abc123');
   });
 });

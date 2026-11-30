@@ -16,7 +16,7 @@ import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import type { IncomingMessage } from 'node:http';
 import { register } from 'node:module';
 import { OTEL_SERVICE_NAME } from './config.js';
-import { crearDiagLogger, esRutaIgnorada, nombrarSpanHttp } from './tracing-utils.js';
+import { crearDiagLogger, esRutaIgnorada, limpiarCabecerasOtlp, nombrarSpanHttp } from './tracing-utils.js';
 
 // Hook de ESM: sin él, los módulos cargados con `import` no se instrumentan.
 if (process.env.OTEL_ESM_HOOK !== 'off') {
@@ -25,6 +25,13 @@ if (process.env.OTEL_ESM_HOOK !== 'off') {
 
 const OTLP_URL =
   process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? 'http://localhost:4318/v1/traces';
+
+// Cabeceras OTLP (token de Jaeger en la nube) limpias antes de que el exportador las lea.
+for (const clave of ['OTEL_EXPORTER_OTLP_HEADERS', 'OTEL_EXPORTER_OTLP_TRACES_HEADERS'] as const) {
+  const limpio = limpiarCabecerasOtlp(process.env[clave]);
+  if (limpio === undefined) delete process.env[clave];
+  else process.env[clave] = limpio;
+}
 
 // Solo trazas: Jaeger responde 404 a /v1/metrics (NodeSDK exporta métricas por defecto).
 process.env.OTEL_METRICS_EXPORTER ??= 'none';

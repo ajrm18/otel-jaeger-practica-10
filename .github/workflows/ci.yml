@@ -83,10 +83,13 @@ jobs:
           caps=$(docker run --rm --user root --entrypoint sh jaeger-p10 -c 'apk add -q --no-cache libcap >/dev/null && getcap /usr/bin/caddy')
           echo "getcap: '${caps}'"
           test -z "$caps"
-      - name: Rutas del proxy (sin capabilities, como en Render)
+      # Token pegado desde Set-Clipboard de PowerShell (" \r\n" al final): antes partía el matcher
+      # del Caddyfile ("malformed header matcher") y el deploy fallaba. Debe arrancar igual.
+      - name: Rutas del proxy (token con espacio y CRLF, sin capabilities, como en Render)
         run: |
           TOKEN=$(openssl rand -hex 24)
-          docker run -d --name jaeger --cap-drop ALL --security-opt no-new-privileges -m 512m -e OTLP_TOKEN="$TOKEN" -p 10000:10000 jaeger-p10
+          printf -v TOKEN_PEGADO '%s \r\n' "$TOKEN"
+          docker run -d --name jaeger --cap-drop ALL --security-opt no-new-privileges -m 512m -e OTLP_TOKEN="$TOKEN_PEGADO" -p 10000:10000 jaeger-p10
           sleep 3
           test "$(docker inspect -f '{{.State.Running}}' jaeger)" = true
           for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:10000/salud && break; sleep 2; done
