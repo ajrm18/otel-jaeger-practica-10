@@ -57,9 +57,11 @@ Crear un pedido en la nube desde PowerShell:
 curl.exe -X POST https://ajrm18-p10-pedido.onrender.com/pedidos -H "Content-Type: application/json" -d "{\"productoId\":1,\"cantidad\":2}"
 ```
 
+Si `curl.exe` falla con un error de TLS (antivirus que intercepta HTTPS), añade `--ssl-no-revoke`. Los scripts del repositorio usan `fetch` de Node y no dependen de curl.
+
 ## Antes de la demo
 
-1. **Render free duerme los servicios tras 15 min sin tráfico** y el arranque tarda hasta 1 minuto. Primero abre `https://ajrm18-p10-jaeger.onrender.com/salud`, luego `https://ajrm18-p10-pedido.onrender.com/estado-servicios`, que despierta a Inventario, Pago y Notificaciones, y `https://ajrm18-p10-productos-api.onrender.com/api/v1/health`.
+1. **Render free duerme los servicios tras 15 min sin tráfico** y el arranque tarda hasta 1 minuto. Abre `https://ajrm18-p10-pedido.onrender.com/estado-servicios`, que despierta a Jaeger, Inventario, Pago y Notificaciones; espera a que todos digan `ok` y abre `https://ajrm18-p10-productos-api.onrender.com/api/v1/health`.
 2. **Jaeger guarda las trazas en memoria: al dormirse o reiniciarse se pierden.** Hay que generar tráfico nuevo justo antes de mostrarlo: `node scripts/verificar-trazas.mjs` con las URLs de la nube (ver abajo).
 3. En la UI de Jaeger, elige *Service* `nestjs-pedido-service`, *Operation* `POST /pedidos` y *Find Traces*. La traza de compensación es la que tiene el span rojo en `nestjs-pago-service`.
 
@@ -108,7 +110,7 @@ Si Jaeger no está disponible, los servicios siguen respondiendo. El SDK registr
 
 | Script | Qué hace |
 |---|---|
-| `node scripts/verificar-trazas.mjs --jaeger <url> --pedido <url> [--productos <url>]` | 5 chequeos PASS/FAIL sobre el **contenido** de las trazas (genera su propio tráfico) |
+| `node scripts/verificar-trazas.mjs --jaeger <url> --pedido <url> [--productos <url>]` | 6 chequeos PASS/FAIL sobre el **contenido** de las trazas, solo de esta corrida (genera su propio tráfico; `--productos` por defecto `http://localhost:3001`) |
 | `node scripts/medir-sli.mjs --n 30 [--jaeger …] [--pedido …] [--salida docs/mediciones-sli.md]` | p50/p95/p99/máximo de la traza "Crear Pedido", separando éxito y compensación |
 | `node scripts/enviar-pedidos.mjs --n 10 [--forzar-fallo]` | envía pedidos y muestra su estado final |
 | `node scripts/inspeccionar-trazas.mjs --servicio <s> \| --traza <id>` | árbol de spans de una traza desde la API v3 |
