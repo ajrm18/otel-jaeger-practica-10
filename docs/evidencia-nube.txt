@@ -48,3 +48,28 @@ Traza total p50 13.1 ms / p95 21.1 ms / p99 23.1 ms; POST /pedidos visto desde E
 ## Hallazgo de privacidad detectado aquí (P10, ver auditoría)
 Los spans HTTP SERVER guardan client.address = IP pública del cliente (X-Forwarded-For de Render) y la UI de
 Jaeger es pública: cualquiera ve la IP de quien llamó a la API. (Se comprobó con la IP propia; no se copia aquí.)
+
+## Verificación tras las correcciones de la auditoría (8c04cf2, despliegue automático con checksPass)
+Jaeger redesplegado solo (start_time 05:51:31Z); Pedido redesplegado solo: /estado-servicios incluye jaeger.
+Los workers estaban dormidos: 502 desde /estado-servicios mientras despertaban; /health directo tardó 46-61 s.
+$ /estado-servicios -> {"pedido":"ok","inventario":"ok","pago":"ok","notificaciones":"ok","orquestador":"no configurado","jaeger":"ok"}
+# verificar-trazas · Jaeger https://ajrm18-p10-jaeger.onrender.com · Pedido https://ajrm18-p10-pedido.onrender.com · productos-api https://ajrm18-p10-productos-api.onrender.com
+# 2026-11-30T06:03:54.347Z
+       tráfico: GET https://ajrm18-p10-productos-api.onrender.com/api/v1/productos -> HTTP 200
+[PASS] 1. Hay trazas de nestjs-productos-api (de esta corrida)
+       ej. dc1cf9a7300968d5b621a4b4c7ad5c83 con span SERVER "GET /api/v1/productos"
+       cid-d5507c59: el pago falló al azar, se envía otro pedido
+[PASS] 2. Los 4 servicios aparecen en una sola traza
+       traceID ebaab436d080b8b9626b8eb2af1b2e3b (cid-7b968704): 8 spans de 4 servicios
+[PASS] 3. Orden Pedido -> Inventario -> Pago -> Notificaciones (padre-hijo y startTime)
+       pedido -> inventario -> pago -> notificaciones
+[PASS] 4. Traza de compensación con ERROR en Pago (pago_fallido -> inventario_liberado)
+       traceID beb1e484419e8295e6bc4833c70fd0c0 (cid-e2a7fb02, forzarFalloPago): Pago ERROR "Pago rechazado por la pasarela", 10 spans hasta "procesar inventario_liberado"
+[PASS] 5. Ningún servicio reporta como unknown_service
+       servicios en Jaeger: nestjs-pedido-service, nestjs-productos-api, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service
+[FAIL] 6. Los spans HTTP SERVER no publican la IP del cliente
+       2 spans SERVER revisados (productos-api y Pedido); con IP: nestjs-productos-api GET /api/v1/productos
+RESULTADO: FAIL 5/6
+Chequeo 6: Pedido ya publica client.address="redactada"; productos-api NO se redesplegó sola: 8 sondeos entre
+06:05 y 06:11 UTC siguieron mostrando la IP. Requiere Manual Deploy de ajrm18-p10-productos-api y reiniciar Jaeger
+(Manual Deploy) para borrar de la memoria las trazas que ya tienen la IP.

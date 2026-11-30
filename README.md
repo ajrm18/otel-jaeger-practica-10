@@ -132,10 +132,10 @@ Si Jaeger no está disponible, los servicios siguen respondiendo. El SDK registr
 
 | Entorno | `verificar-trazas` | Evidencia |
 |---|---|---|
-| Local (Windows, Docker) | **PASS 5/5** | `docs/verificacion-local.txt` |
-| Clon limpio en `%TEMP%` | _pendiente_ | auditoría |
-| CI (GitHub Actions) | **PASS 5/5** | job `verificar-trazas` |
-| Nube (Render) | **PASS 5/5** | `docs/evidencia-nube.txt` |
+| Local (Windows, Docker) | **PASS 6/6** (tras la auditoría; antes 5/5) | `docs/verificacion-local.txt` |
+| Clon limpio en `%TEMP%` | **PASS 5/5** (`b22ebae`, antes del chequeo 6) | `docs/AUDITORIA_PRACTICA_10.md` |
+| CI (GitHub Actions) | **PASS 6/6** (`8c04cf2`) | job `verificar-trazas` |
+| Nube (Render) | **PASS 5/5** con `d94caa3`; **5/6** con `8c04cf2` hasta el Manual Deploy de productos-api (chequeo 6, IP) | `docs/evidencia-nube.txt` |
 
 Trazas de referencia (local): trace único `21e4811f55eff6934423522063e19924`, compensación natural `351065be56477bf210e5f41f7ab8b97e` y cuello de botella `c2dc9a7789931a7bddc24e3199a7e68b` (Inventario, 806 ms de 835 ms). El detalle está en `BITACORA.md`.
 

@@ -43,6 +43,8 @@ Los proyectos originales de las prácticas anteriores (solo lectura) y las audit
 | Informativa | 7 | P10-09 … P10-15 |
 | **Total** | **15** | P10-02 y P10-03 se corrigieron durante el despliegue, antes de esta auditoría |
 
+**Después de las correcciones (sección 12):** quedan abiertos 0 Críticos, 0 Altos, 0 Medios y 0 Bajos en el código. En la nube, P10-01 depende de un Manual Deploy de productos-api. Las 7 Informativas se mantienen como decisiones aceptadas.
+
 ### Resultados de los comandos (clon limpio, `b22ebae`)
 
 | Proyecto | `npm ci` | lint | build | Unitarias | e2e | `npm audit --omit=dev` |
@@ -106,6 +108,7 @@ flowchart LR
 - **Causa:** la auto-instrumentación HTTP registra por defecto la dirección del cliente, y nadie revisó qué atributos se publican.
 - **Impacto:** cualquiera que abra el enlace de Jaeger ve la IP de cada persona que usó la API o la Saga (el docente, el autor, terceros). Es un dato personal expuesto sin necesidad.
 - **Recomendación:** en `applyCustomAttributesOnSpan`, sobrescribir `client.address` (y `http.client_ip` del semconv antiguo) con un valor redactado; agregar una prueba y reiniciar Jaeger para borrar las trazas que ya tienen la IP.
+- **Estado:** **Corregido** en `0363129` (código). Verificado en local, en el CI (chequeo 6 de `verificar-trazas`, PASS) y en Pedido en la nube. productos-api en la nube está **pendiente de Manual Deploy** (Render no la redesplegó sola), y Jaeger debe reiniciarse para borrar las trazas antiguas con la IP.
 
 #### P10-02 · El deploy de Jaeger en Render fallaba: Caddy con `cap_net_bind_service`
 - **Archivo y línea:** `jaeger/Dockerfile` (antes de `d8e2997`).
@@ -134,6 +137,7 @@ flowchart LR
 - **Causa:** el servicio de consulta de Jaeger traza sus propias peticiones con un exportador OTLP gRPC por defecto. `service.telemetry.traces.level: none` solo apaga la telemetría del colector, y el comentario del archivo afirma lo contrario.
 - **Impacto:** el log de Render se vuelve inútil para diagnosticar (R20); conexiones y reintentos inútiles dentro de un contenedor de 512 MB.
 - **Recomendación:** `enable_tracing: false` en `jaeger_query`, corregir el comentario y comprobar en el CI que el log no contenga `4317` después de consultar la API.
+- **Estado:** **Corregido** en `d073056`. Local: de 17 a 0 avisos con las mismas consultas; el CI lo comprueba (`avisos: 0`). Jaeger se redesplegó solo en Render con este commit.
 
 #### P10-05 · `verificar-trazas` puede aprobar el chequeo 1 con trazas viejas (falso positivo, R22)
 - **Archivo y línea:** `scripts/verificar-trazas.mjs`, bloque `// 1. productos-api`.
@@ -142,6 +146,7 @@ flowchart LR
 - **Causa:** el chequeo valida "hay trazas", no "hay trazas de esta corrida". Los chequeos 2 a 4 no tienen el problema porque buscan por el `correlation_id` del pedido recién creado.
 - **Impacto:** un servicio sin trazar o caído puede pasar la verificación. Es justo lo que R22 pretendía evitar.
 - **Recomendación:** generar siempre tráfico (URL por defecto `http://localhost:3001`) y aceptar solo trazas cuyo span empiece después del inicio de la corrida.
+- **Estado:** **Corregido** en `a570fd7`. Local PASS 6/6; con productos-api detenida y trazas suyas de hace 1 minuto en Jaeger, el chequeo 1 ahora da FAIL (antes PASS).
 
 ### Baja
 
@@ -151,6 +156,7 @@ flowchart LR
 - **Causa:** la lista `DESTINOS` es la de la P7; no se agregó Jaeger.
 - **Impacto:** antes de la demo hay que despertar Jaeger a mano. Si no, las primeras trazas se pierden mientras arranca (ver P10-12).
 - **Recomendación:** agregar `jaeger: 'JAEGER_HEALTH_URL'` (en `render.yaml`, `https://ajrm18-p10-jaeger.onrender.com/salud`) y una prueba.
+- **Estado:** **Corregido** en `776b4c8`. En la nube, `/estado-servicios` responde `"jaeger":"ok"`; +2 pruebas.
 
 #### P10-07 · `docs/prevencion-auditorias-anteriores.md` quedó desactualizado
 - **Tipo de verificación:** estática, comparando el documento con el código.
@@ -165,12 +171,14 @@ flowchart LR
   - R19 habla de secciones en blanco que ya están redactadas.
 - **Impacto:** el documento que justifica la prevención de fallos recurrentes no coincide con la entrega (R19).
 - **Recomendación:** actualizarlo.
+- **Estado:** **Corregido** en `8c04cf2`.
 
 #### P10-08 · Imágenes del CI sin versión fija
 - **Archivo y línea:** `.github/workflows/ci.yml` (`postgres:16` ×2, `rabbitmq:3-management`).
 - **Evidencia:** las etiquetas flotantes cambian sin aviso. En local se usaron PostgreSQL 16.15 y RabbitMQ 3.13.7. Jaeger (`2.23.0`) y Caddy (`2.10.2-alpine`) sí tienen versión fija.
 - **Impacto:** el CI puede romperse o cambiar de comportamiento sin cambios en el repositorio.
 - **Recomendación:** `postgres:16.15` y `rabbitmq:3.13.7-management`.
+- **Estado:** **Corregido** en `d073056` (`postgres:16.15`, `rabbitmq:3.13.7-management`).
 
 ### Informativa
 
@@ -292,4 +300,39 @@ La práctica cumple todos los pasos, y la traza distribuida funciona igual en lo
 
 ## 12. Correcciones aplicadas tras la auditoría
 
-_Pendiente: se completa después de aplicar las correcciones._
+Por indicación del autor, se corrigieron todos los hallazgos de Crítica a Baja sin esperar confirmación. Los hallazgos originales de la sección 5 no se borraron; cada uno tiene ahora su línea **Estado**.
+
+| ID | Severidad | Estado | Commit | Verificación |
+|---|---|---|---|---|
+| P10-01 | Alta | Corregido (código); nube parcial | `0363129` | Prueba unitaria y chequeo 6 PASS en local y en el CI. En la nube, Pedido redacta la IP y productos-api espera un Manual Deploy |
+| P10-02 | Alta | Corregido antes de la auditoría | `d8e2997` | Jaeger Live en Render; el CI arranca la imagen con `--cap-drop ALL` |
+| P10-03 | Alta | Corregido antes de la auditoría | `d94caa3` | Jaeger Live con el token pegado; el CI usa un token terminado en `" \r\n"` |
+| P10-04 | Media | Corregido | `d073056` | 0 avisos en local y en el CI |
+| P10-05 | Media | Corregido | `a570fd7` | PASS 6/6 y prueba negativa FAIL 5/6 |
+| P10-06 | Baja | Corregido | `776b4c8` | `"jaeger":"ok"` en la nube |
+| P10-07 | Baja | Corregido | `8c04cf2` | Revisión del documento contra el código |
+| P10-08 | Baja | Corregido | `d073056` | CI verde con las versiones fijas |
+
+### Informativas que no se corrigen
+
+- **P10-09 (Jaeger público sin autenticación):** la práctica exige un enlace público para el docente. Poner autenticación básica obligaría a repartir credenciales. Con P10-01 corregido, las trazas ya no contienen datos personales, y OTLP sigue protegido con token.
+- **P10-10 (almacenamiento en memoria):** el plan free de Render no tiene disco persistente y la guía no pide persistencia. Está documentado.
+- **P10-11 (Render no redespliega solo un servicio cuyo primer deploy falló):** es comportamiento de la plataforma y no se arregla desde el repositorio. En esta auditoría se repitió con productos-api, que no se redesplegó sola tras `8c04cf2`, mientras que Pedido, los workers y Jaeger sí.
+- **P10-12 (trazas perdidas al despertar):** se mitiga con P10-06. Subir el timeout del exportador retendría memoria en cada servicio sin garantizar nada. Además, mientras los workers despiertan, `/estado-servicios` recibe 502 de Render durante casi un minuto: hay que repetirlo hasta ver todo `ok`.
+- **P10-13 (relojes de distintos hosts):** no depende del código; el orden se valida por padre-hijo.
+- **P10-14 (limpieza defensiva de cabeceras):** se mantiene a pedido del autor.
+- **P10-15 (curl en esta PC):** es del entorno local; los scripts usan `fetch`.
+
+### Pruebas repetidas tras las correcciones (`8c04cf2`)
+
+| Prueba | Resultado |
+|---|---|
+| lint + build de los 5 proyectos | OK |
+| Unitarias | productos-api 35, Pedido 26, Inventario 23, Pago 24, Notificaciones 20: todas pasan |
+| e2e | 13 + 10 + 2 + 2 + 2: todas pasan |
+| Imagen de Jaeger (`--cap-drop ALL`, token con CRLF) | salud 200; 0 avisos de `4317`; 0 warn/error |
+| CI run 46362075483 | 7/7 jobs en verde; `verificar-trazas` PASS 6/6; `avisos: 0` |
+| `verificar-trazas` local | PASS 6/6 (trace único `8cc0029d…`, compensación `8e1aefeb…`) |
+| `verificar-trazas` nube | **FAIL 5/6**: el chequeo 6 falla solo por productos-api, que sigue con el código anterior. Trace único `ebaab436…`, compensación `beb1e484…` |
+
+**Acción pendiente del autor:** Manual Deploy de `ajrm18-p10-productos-api` y después de `ajrm18-p10-jaeger`, para vaciar la memoria con las trazas antiguas. Luego hay que repetir `verificar-trazas` contra la nube.
