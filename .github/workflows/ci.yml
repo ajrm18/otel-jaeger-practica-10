@@ -32,7 +32,7 @@ jobs:
     services:
       # Solo lo usa la e2e de productos-api (PostgreSQL real, como en la P8).
       postgres:
-        image: postgres:16
+        image: postgres:16.15
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -100,6 +100,18 @@ jobs:
           test "$(codigo http://localhost:10000/api/ai/mcp/)" = 404
           test "$(codigo http://localhost:10000/api/v3/services)" = 200
           test "$(codigo http://localhost:10000/)" = 200
+      # Auditoría P10-04: tras consultar la API, el log no debe tener la telemetría interna
+      # intentando exportar a localhost:4317.
+      - name: Sin telemetría interna hacia :4317
+        run: |
+          for i in 1 2 3; do
+            curl -s -o /dev/null http://localhost:10000/api/v3/services
+            curl -s -o /dev/null "http://localhost:10000/api/v3/traces?query.service_name=x&query.start_time_min=2026-01-01T00:00:00Z&query.start_time_max=2030-01-01T00:00:00Z"
+          done
+          sleep 30
+          avisos=$(docker logs jaeger 2>&1 | grep -cE '4317|internal telemetry' || true)
+          echo "avisos: $avisos"
+          test "$avisos" = 0
       - name: Logs
         if: always()
         run: docker logs jaeger 2>&1 | tail -n 20
@@ -110,7 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       rabbitmq:
-        image: rabbitmq:3-management
+        image: rabbitmq:3.13.7-management
         ports: ["5672:5672", "15672:15672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q ping"
@@ -119,7 +131,7 @@ jobs:
         image: jaegertracing/jaeger:2.23.0
         ports: ["16686:16686", "4318:4318"]
       postgres:
-        image: postgres:16
+        image: postgres:16.15
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

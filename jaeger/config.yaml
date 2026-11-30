@@ -16,7 +16,8 @@ service:
           value: jaeger
     metrics:
       level: none
-    # Sin auto-trazas de Jaeger (por defecto intenta exportarlas a localhost:4317).
+    # Sin trazas internas del colector. OJO: esto NO apaga las del servicio de consulta
+    # (ver enable_tracing en jaeger_query, auditoría P10-04).
     traces:
       level: none
     logs:
@@ -29,6 +30,10 @@ extensions:
       endpoint: 127.0.0.1:13133
 
   jaeger_query:
+    # Auditoría P10-04: la UI/API se trazaba a sí misma con un exportador OTLP gRPC a
+    # localhost:4317 que no existe ("connection refused" y "exporter export timeout" en el log
+    # de Render tras cada consulta). OTEL_TRACES_EXPORTER=none no lo evita; esto sí.
+    enable_tracing: false
     storage:
       traces: memoria
     http:
