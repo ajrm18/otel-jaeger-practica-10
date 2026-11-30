@@ -1,0 +1,76 @@
+# Evidencia local - Pasos 1 a 3 (Jaeger + productos-api instrumentada)
+# Generada el 2026-11-30T00:00:31Z en Windows 10, Node v26.1.0, Jaeger jaegertracing/jaeger:2.23.0 (contenedor jaeger-p10)
+
+## Paso 1: Jaeger
+$ docker run --rm jaegertracing/all-in-one:latest version
+  -> imagen de 2025-12-03 con el aviso "WARNING: End-of-life Notice for Jaeger v1" (corrección 1 de la guía)
+$ docker run -d --name jaeger-p10 -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.23.0
+UI  http://localhost:16686/ -> HTTP 200
+API antigua de la guía  /api/services -> HTTP 404   (corrección 2: en Jaeger 2.x solo existe /api/v3)
+API v3  /api/v3/services -> {"services":["nestjs-productos-api","jaeger"]}
+
+## Paso 2: arranque con npm run start:dev (sin errores del exportador)
+[Nest] 23500  - 29/11/2026, 18:59:52     LOG [NestApplication] Nest application successfully started +11ms
+
+## Paso 3: tráfico
+$ curl.exe http://localhost:3000/api/v1/health -> HTTP 200
+$ curl.exe http://localhost:3000/api/v1/productos -> HTTP 200
+$ curl.exe http://localhost:3000/api/v1/productos/1 -> HTTP 200
+$ curl.exe http://localhost:3000/api/v1/productos/2 -> HTTP 200
+
+## Trazas en Jaeger (API v3: /api/v3/traces?query.service_name=nestjs-productos-api ...)
+## /api/v1/health no genera trazas (ignoreIncomingRequestHook) y pg sin padre tampoco (requireParentSpan)
+# Jaeger: http://localhost:16686  (2026-11-30T00:00:43.268Z)
+Servicio nestjs-productos-api: 6 trazas en los últimos 3 min
+- traceID 688da08877aee53dcda3e282e0cc80b1 | raíz "GET /api/v1/productos/:id" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 7.4 ms
+  inicio      duración  estado tipo      servicio                        span
+     1.0 ms       0.3 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+     2.0 ms       3.3 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms       7.4 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos/:id
+
+- traceID fee52a62aacab19397bfb37735e6a8ed | raíz "GET /api/v1/productos/:id" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 18.3 ms
+  inicio      duración  estado tipo      servicio                        span
+     2.0 ms       0.4 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+     3.0 ms      13.0 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms      18.3 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos/:id
+
+- traceID 5daacb42e6ac6dc7cabfc17b83faf040 | raíz "GET /api/v1/productos" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 66.1 ms
+  inicio      duración  estado tipo      servicio                        span
+     4.0 ms       0.4 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+     5.0 ms      58.8 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms      66.1 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos
+
+- traceID 7736a48e80386c8275e8df2685b16120 | raíz "GET /api/v1/productos/:id" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 32.2 ms
+  inicio      duración  estado tipo      servicio                        span
+     9.0 ms       0.6 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+    10.0 ms      19.5 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms      32.2 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos/:id
+
+- traceID 0eb6e0d51dca09a8d89a35750a511b5f | raíz "GET /api/v1/productos" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 60.0 ms
+  inicio      duración  estado tipo      servicio                        span
+    20.0 ms       2.1 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+    24.0 ms      22.8 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms      60.0 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos
+
+- traceID 0a9b0bf0d3f1372da45b190a38e66cb0 | raíz "GET /api/v1/productos/:id" (nestjs-productos-api) | 3 spans | 1 servicios: nestjs-productos-api | 28.7 ms
+  inicio      duración  estado tipo      servicio                        span
+     2.0 ms       0.6 ms  UNSET  CLIENT    nestjs-productos-api              pg-pool.connect
+     3.0 ms      23.0 ms  UNSET  CLIENT    nestjs-productos-api              pg.query:SELECT productos_p10
+     0.0 ms      28.7 ms  UNSET  SERVER    nestjs-productos-api            GET /api/v1/productos/:id
+
+
+## Hallazgo durante el Paso 2: NodeSDK exporta también MÉTRICAS por defecto
+Primera versión de tracing.ts: cada minuto aparecía en el log
+  "PeriodicExportingMetricReader: metrics export failed (error OTLPExporterError: Not Found)" + la pila completa
+porque Jaeger no acepta /v1/metrics (404). Corrección: OTEL_METRICS_EXPORTER=none y OTEL_LOGS_EXPORTER=none por defecto
+en tracing.ts, y el logger de diagnóstico guarda solo la primera línea del error (sin pila ni rutas locales).
+
+## Prueba de Jaeger caído (docker stop jaeger-p10): la API no se cae
+GET /api/v1/productos -> HTTP 200 en 0.150399 s
+GET /api/v1/productos -> HTTP 200 en 0.010152 s
+GET /api/v1/productos -> HTTP 200 en 0.015960 s
+GET /api/v1/productos -> HTTP 200 en 0.012477 s
+GET /api/v1/productos -> HTTP 200 en 0.009332 s
+Log de la API mientras Jaeger está caído (una sola línea, sin pila):
+{"timestamp":"2026-11-30T00:04:32.807Z","service":"nestjs-productos-api","componente":"opentelemetry","status":"error","nivel":"error","error":"ECONNREFUSED: Error: connect ECONNREFUSED ::1:4318,Error: connect ECONNREFUSED 127.0.0.1:4318"}
+docker start jaeger-p10 -> GET /api/v1/productos HTTP 200

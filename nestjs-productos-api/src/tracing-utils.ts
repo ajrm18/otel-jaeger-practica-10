@@ -1,0 +1,73 @@
+// Semana 10: funciones puras de tracing.ts (sin efectos al importarlas, para poder probarlas).
+import type { DiagLogger, Span } from '@opentelemetry/api';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+
+// Peticiones que no se trazan: health checks de Render (cada pocos segundos) = ruido.
+const RUTAS_IGNORADAS = new Set(['/health', '/api/v1/health']);
+
+export function esRutaIgnorada(url: string | undefined): boolean {
+  return RUTAS_IGNORADAS.has((url ?? '').split('?')[0]);
+}
+
+/** Primera línea del error, sin pila ni rutas locales (R07, R20). */
+export function resumirError(valor: unknown): string {
+  if (typeof valor === 'string') {
+    // El manejador global de OTel entrega el error ya serializado como JSON.
+    if (valor.startsWith('{')) {
+      try {
+        return resumirError(JSON.parse(valor));
+      } catch {
+        // no era JSON: se usa la primera línea
+      }
+    }
+    return valor.split('\n')[0];
+  }
+  const e = valor as { message?: unknown; code?: unknown; errors?: unknown; stack?: unknown } | null;
+  if (typeof e?.message === 'string' && e.message) return e.message.split('\n')[0];
+  if (typeof e?.code === 'string') {
+    return typeof e.errors === 'string' ? `${e.code}: ${e.errors}` : e.code;
+  }
+  if (typeof e?.stack === 'string') return e.stack.split('\n')[0];
+  return JSON.stringify(valor) ?? String(valor);
+}
+
+/**
+ * Logger de diagnóstico de OTel: si Jaeger no responde, el exportador solo registra
+ * una línea con el motivo (como mucho una cada `intervaloMs`) y la app sigue funcionando.
+ */
+export function crearDiagLogger(
+  servicio: string,
+  escribir: (linea: string) => void = (linea) => console.error(linea),
+  intervaloMs = 60_000,
+): DiagLogger {
+  let ultimo = Number.NEGATIVE_INFINITY;
+  const registrar =
+    (nivel: string) =>
+    (mensaje: string, ...args: unknown[]) => {
+      const ahora = Date.now();
+      if (ahora - ultimo < intervaloMs) return;
+      ultimo = ahora;
+      const detalle = [mensaje, ...args].map(resumirError).filter(Boolean).join(' ');
+      escribir(
+        JSON.stringify({
+          timestamp: new Date(ahora).toISOString(),
+          service: servicio,
+          componente: 'opentelemetry',
+          status: 'error',
+          nivel,
+          error: detalle.slice(0, 300),
+        }),
+      );
+    };
+  const nada = () => undefined;
+  return { error: registrar('error'), warn: registrar('warn'), info: nada, debug: nada, verbose: nada };
+}
+
+/** Nombre del span HTTP con la ruta de Express ("GET /api/v1/productos/:id" en vez de "GET"). */
+export function nombrarSpanHttp(span: Span, req: ClientRequest | IncomingMessage): void {
+  const ruta = (req as IncomingMessage & { route?: { path?: unknown } }).route?.path;
+  if ('method' in req && typeof req.method === 'string' && typeof ruta === 'string') {
+    span.setAttribute('http.route', ruta);
+    span.updateName(`${req.method} ${ruta}`);
+  }
+}
