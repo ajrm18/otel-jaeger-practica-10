@@ -5,6 +5,10 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 // Peticiones que no se trazan: health checks de Render (cada pocos segundos) = ruido.
 const RUTAS_IGNORADAS = new Set(['/health', '/api/v1/health']);
 
+// Atributos con la IP del cliente (semconv estable y el antiguo, por si se activa OTEL_SEMCONV_STABILITY_OPT_IN).
+export const ATRIBUTOS_IP_CLIENTE = ['client.address', 'http.client_ip'] as const;
+export const IP_REDACTADA = 'redactada';
+
 /**
  * OTEL_EXPORTER_OTLP_HEADERS ("clave=valor,clave=valor") sin espacios ni saltos de línea.
  * El token se pega a mano en Render y Set-Clipboard de PowerShell agrega "\r\n": con eso
@@ -76,6 +80,11 @@ export function crearDiagLogger(
 
 /** Nombre del span HTTP con la ruta de Express ("GET /api/v1/productos/:id" en vez de "GET"). */
 export function nombrarSpanHttp(span: Span, req: ClientRequest | IncomingMessage): void {
+  // Auditoría P10-01: en Render, client.address es la IP pública de quien llama (X-Forwarded-For)
+  // y la UI de Jaeger es pública. Se sobrescribe antes de cerrar el span (también en 404).
+  if ('httpVersion' in req) {
+    for (const atributo of ATRIBUTOS_IP_CLIENTE) span.setAttribute(atributo, IP_REDACTADA);
+  }
   const ruta = (req as IncomingMessage & { route?: { path?: unknown } }).route?.path;
   if ('method' in req && typeof req.method === 'string' && typeof ruta === 'string') {
     span.setAttribute('http.route', ruta);

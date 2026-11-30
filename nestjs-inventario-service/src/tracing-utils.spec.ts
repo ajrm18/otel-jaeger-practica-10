@@ -53,6 +53,19 @@ describe('tracing-utils (Semana 10)', () => {
     expect(span.updateName).toHaveBeenCalledWith('GET /api/v1/productos/:id');
   });
 
+  it('redacta la IP del cliente en los spans SERVER, también sin ruta (auditoría P10-01)', () => {
+    const span = { setAttribute: vi.fn(), updateName: vi.fn() };
+    nombrarSpanHttp(span as unknown as Span, { method: 'GET', httpVersion: '1.1' } as IncomingMessage);
+    expect(span.setAttribute).toHaveBeenCalledWith('client.address', 'redactada');
+    expect(span.setAttribute).toHaveBeenCalledWith('http.client_ip', 'redactada');
+  });
+
+  it('no agrega client.address a los spans CLIENT (peticiones salientes)', () => {
+    const span = { setAttribute: vi.fn(), updateName: vi.fn() };
+    nombrarSpanHttp(span as unknown as Span, { method: 'GET' } as unknown as IncomingMessage);
+    expect(span.setAttribute).not.toHaveBeenCalled();
+  });
+
   it('no renombra si la petición no tiene ruta (404)', () => {
     const span = { setAttribute: vi.fn(), updateName: vi.fn() };
     nombrarSpanHttp(span as unknown as Span, { method: 'GET' } as IncomingMessage);
