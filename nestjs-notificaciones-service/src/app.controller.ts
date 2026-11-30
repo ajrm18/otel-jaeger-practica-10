@@ -1,6 +1,7 @@
 import { Controller } from '@nestjs/common';
-import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
+import { Ctx, EventPattern, MessagePattern, Payload, RmqContext } from '@nestjs/microservices';
 import { logEvento } from './logger.js';
+import { procesarConTraza } from './tracing-rmq.js';
 
 export interface PagoProcesadoEvent {
   pedidoId: number;
@@ -12,9 +13,13 @@ export interface PagoProcesadoEvent {
 @Controller()
 export class AppController {
   // Paso 5: PagoProcesado -> notificación al cliente (fin del camino feliz).
-  @EventPattern('pago_procesado')
-  notificarPedidoConfirmado(@Payload() data: PagoProcesadoEvent): void {
-    this.enviarNotificacion('pago_procesado', data);
+  @EventPattern<string>('pago_procesado') // <string>: con @Ctx() Nest 12 no admite el overload tipado
+  notificarPedidoConfirmado(@Payload() data: PagoProcesadoEvent, @Ctx() ctx: RmqContext): void {
+    // Semana 10: último span del camino feliz, hijo del PRODUCER de Pago.
+    procesarConTraza(ctx, 'pago_procesado', data, (span) => {
+      span.setAttribute('saga.resultado', 'notificado');
+      this.enviarNotificacion('pago_procesado', data);
+    });
   }
 
   // Reto: versión orquestada (request-response).

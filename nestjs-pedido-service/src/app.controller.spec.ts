@@ -2,6 +2,9 @@ import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { of, throwError } from 'rxjs';
 import { AppController } from './app.controller.js';
+import { mensajeRmq, rmqContextFalso } from '../test/rmq-falso.js';
+
+const ctx = rmqContextFalso();
 
 describe('AppController (pedido-service)', () => {
   let controller: AppController;
@@ -45,13 +48,13 @@ describe('AppController (pedido-service)', () => {
     });
 
     expect(emit).toHaveBeenCalledTimes(1);
-    expect(emit).toHaveBeenCalledWith('pedido_creado', {
+    expect(emit).toHaveBeenCalledWith('pedido_creado', mensajeRmq({
       pedidoId: pedido.id,
       productoId: 3,
       cantidad: 1,
       correlationId: pedido.correlationId,
       forzarFalloPago: true,
-    });
+    }));
     const log = JSON.parse(logs[0]);
     expect(log).toMatchObject({
       service: 'pedido-service',
@@ -67,7 +70,7 @@ describe('AppController (pedido-service)', () => {
     controller.cancelarPedido({
       pedidoId: pedido.id,
       correlationId: pedido.correlationId,
-    });
+    }, ctx);
 
     expect(controller.obtenerPedido(pedido.id).estado).toBe('Cancelado');
     expect(JSON.parse(logs.at(-1)!)).toMatchObject({
@@ -80,7 +83,7 @@ describe('AppController (pedido-service)', () => {
   it('no cancela si el correlationId no coincide con el pedido', () => {
     const pedido = controller.crearPedido({ productoId: 1, cantidad: 1 });
 
-    controller.cancelarPedido({ pedidoId: pedido.id, correlationId: 'cid-otro0000' });
+    controller.cancelarPedido({ pedidoId: pedido.id, correlationId: 'cid-otro0000' }, ctx);
 
     expect(controller.obtenerPedido(pedido.id).estado).toBe('Creado');
     expect(JSON.parse(logs.at(-1)!).status).toBe('error');

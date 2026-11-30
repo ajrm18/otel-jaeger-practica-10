@@ -1,5 +1,8 @@
 import { Test } from '@nestjs/testing';
 import { AppController } from './app.controller.js';
+import { rmqContextFalso } from '../test/rmq-falso.js';
+
+const ctx = rmqContextFalso();
 
 describe('AppController (notificaciones-service)', () => {
   let controller: AppController;
@@ -21,7 +24,7 @@ describe('AppController (notificaciones-service)', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('procesa pago_procesado: imprime la confirmación y un log JSON con el correlation_id', () => {
-    controller.notificarPedidoConfirmado(evento);
+    controller.notificarPedidoConfirmado(evento, ctx);
 
     expect(salida[0]).toContain('✅ Pedido 4 confirmado');
     expect(salida[0]).toContain('cid-0000cccc');

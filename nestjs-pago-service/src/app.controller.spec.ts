@@ -1,6 +1,9 @@
 import { Test } from '@nestjs/testing';
 import { of } from 'rxjs';
 import { AppController } from './app.controller.js';
+import { mensajeRmq, rmqContextFalso } from '../test/rmq-falso.js';
+
+const ctx = rmqContextFalso();
 
 describe('AppController (pago-service)', () => {
   let controller: AppController;
@@ -35,9 +38,9 @@ describe('AppController (pago-service)', () => {
   it('éxito (Math.random 0.9 > 0.4): emite pago_procesado a notificaciones', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.9);
 
-    controller.procesarPago(evento);
+    controller.procesarPago(evento, ctx);
 
-    expect(notificacionesEmit).toHaveBeenCalledWith('pago_procesado', evento);
+    expect(notificacionesEmit).toHaveBeenCalledWith('pago_procesado', mensajeRmq(evento));
     expect(inventarioEmit).not.toHaveBeenCalled();
     expect(logs[0]).toMatchObject({
       service: 'pago-service',
@@ -51,11 +54,11 @@ describe('AppController (pago-service)', () => {
   it('fallo (Math.random 0.1 <= 0.4): emite pago_fallido a inventario con status error', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.1);
 
-    controller.procesarPago(evento);
+    controller.procesarPago(evento, ctx);
 
     expect(inventarioEmit).toHaveBeenCalledWith(
       'pago_fallido',
-      expect.objectContaining({ ...evento, motivo: expect.any(String) }),
+      mensajeRmq(expect.objectContaining({ ...evento, motivo: expect.any(String) })),
     );
     expect(notificacionesEmit).not.toHaveBeenCalled();
     expect(logs[0]).toMatchObject({ event_emitted: 'pago_fallido', status: 'error' });
@@ -63,13 +66,13 @@ describe('AppController (pago-service)', () => {
 
   it('el límite es estricto como en la guía: Math.random() = 0.4 falla', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.4);
-    controller.procesarPago(evento);
+    controller.procesarPago(evento, ctx);
     expect(inventarioEmit).toHaveBeenCalledTimes(1);
   });
 
   it('forzarFalloPago: true falla siempre, aunque Math.random sea alto', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    controller.procesarPago({ ...evento, forzarFalloPago: true });
+    controller.procesarPago({ ...evento, forzarFalloPago: true }, ctx);
     expect(inventarioEmit).toHaveBeenCalledTimes(1);
     expect(notificacionesEmit).not.toHaveBeenCalled();
   });
@@ -77,11 +80,11 @@ describe('AppController (pago-service)', () => {
   it('PAGO_TASA_FALLO=0 hace que el pago siempre se apruebe; un valor inválido vuelve a 0.4', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.01);
     process.env.PAGO_TASA_FALLO = '0';
-    controller.procesarPago(evento);
+    controller.procesarPago(evento, ctx);
     expect(notificacionesEmit).toHaveBeenCalledTimes(1);
 
     process.env.PAGO_TASA_FALLO = 'abc';
-    controller.procesarPago(evento);
+    controller.procesarPago(evento, ctx);
     expect(inventarioEmit).toHaveBeenCalledTimes(1);
   });
 

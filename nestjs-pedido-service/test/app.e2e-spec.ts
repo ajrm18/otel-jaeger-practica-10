@@ -5,6 +5,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { configurarApp } from './../src/configurar-app.js';
+import { mensajeRmq } from './rmq-falso.js';
 
 describe('pedido-service HTTP (e2e, broker simulado)', () => {
   let app: INestApplication<App>;
@@ -36,7 +37,7 @@ describe('pedido-service HTTP (e2e, broker simulado)', () => {
     expect(creado.body.correlationId).toMatch(/^cid-[0-9a-f]{8}$/);
     expect(emit).toHaveBeenCalledWith(
       'pedido_creado',
-      expect.objectContaining({ correlationId: creado.body.correlationId }),
+      mensajeRmq(expect.objectContaining({ correlationId: creado.body.correlationId })),
     );
 
     const consultado = await request(app.getHttpServer()).get('/pedidos/1').expect(200);

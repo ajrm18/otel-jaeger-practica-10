@@ -1,5 +1,6 @@
 import type { ClientProxy } from '@nestjs/microservices';
 import { SERVICE_NAME } from './config.js';
+import { publicarConTraza, type DatosEvento } from './tracing-rmq.js';
 
 export interface EntradaLog {
   event_received?: string | null;
@@ -51,19 +52,17 @@ export function motivoError(error: unknown): string {
   return String(error);
 }
 
-/** emit() con manejo de error: un fallo del broker se registra y no tumba el proceso. */
-export function emitirEvento(
-  cliente: ClientProxy,
-  patron: string,
-  datos: { correlationId: string; [campo: string]: unknown },
-): void {
-  cliente.emit(patron, datos).subscribe({
-    error: (error: unknown) =>
-      logEvento({
-        event_emitted: patron,
-        correlation_id: datos.correlationId,
-        status: 'error',
-        error: motivoError(error),
-      }),
-  });
+/**
+ * emit() con manejo de error: un fallo del broker se registra y no tumba el proceso.
+ * Semana 10: publica con un span PRODUCER y el traceparent en las cabeceras (tracing-rmq.ts).
+ */
+export function emitirEvento<D extends DatosEvento>(cliente: ClientProxy, patron: string, datos: D): void {
+  publicarConTraza(cliente, patron, datos, (error: unknown) =>
+    logEvento({
+      event_emitted: patron,
+      correlation_id: datos.correlationId,
+      status: 'error',
+      error: motivoError(error),
+    }),
+  );
 }

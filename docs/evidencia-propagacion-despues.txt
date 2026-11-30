@@ -1,0 +1,40 @@
+# Evidencia del Paso 5.3: propagación MANUAL del contexto W3C (traceparent) por RabbitMQ
+# 2026-11-30T00:41:43Z · Saga local (rabbitmq-p10 :5673, Jaeger 2.23.0)
+# instrumentation-amqplib DESACTIVADA: toda la propagación entre servicios la hace src/tracing-rmq.ts
+
+$ curl.exe -X POST http://localhost:3000/pedidos -H "Content-Type: application/json" -d "{\"productoId\":1,\"cantidad\":2}"
+{"id":1,"productoId":1,"cantidad":2,"estado":"Creado","correlationId":"cid-41e043cd","forzarFalloPago":false}
+
+## Resultado: 1 traza con los 4 service.name
+traceID e9a4cdf84fa574f22bfed4739d619b7d: 8 spans, 4 servicios (nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service), duración 487.6 ms
+  inicio      duración  estado tipo      servicio                        span
+     0.0 ms      72.2 ms  UNSET  SERVER    nestjs-pedido-service           POST /pedidos
+    46.0 ms      27.0 ms  UNSET  INTERNAL  nestjs-pedido-service             request handler - /pedidos
+    60.0 ms     148.4 ms  UNSET  PRODUCER  nestjs-pedido-service               publicar pedido_creado
+   219.0 ms       6.9 ms  UNSET  CONSUMER  nestjs-inventario-service             procesar pedido_creado
+   222.0 ms     123.7 ms  UNSET  PRODUCER  nestjs-inventario-service               publicar inventario_reservado
+   369.0 ms       7.1 ms  UNSET  CONSUMER  nestjs-pago-service                       procesar inventario_reservado
+   371.0 ms      99.2 ms  UNSET  PRODUCER  nestjs-pago-service                         publicar pago_procesado
+   485.0 ms       2.6 ms  UNSET  CONSUMER  nestjs-notificaciones-service                 procesar pago_procesado
+
+## Relación padre-hijo y atributos de cada span de mensajería
+- nestjs-pedido-service | PRODUCER "publicar pedido_creado" | scope saga-pedidos-rmq | padre: nestjs-pedido-service "request handler - /pedidos"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"inventario_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"send","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"pedido_creado"}
+- nestjs-inventario-service | CONSUMER "procesar pedido_creado" | scope saga-pedidos-rmq | padre: nestjs-pedido-service "publicar pedido_creado"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"inventario_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"process","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"pedido_creado","saga.resultado":"reservado"}
+- nestjs-inventario-service | PRODUCER "publicar inventario_reservado" | scope saga-pedidos-rmq | padre: nestjs-inventario-service "procesar pedido_creado"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"pago_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"send","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"inventario_reservado"}
+- nestjs-pago-service | CONSUMER "procesar inventario_reservado" | scope saga-pedidos-rmq | padre: nestjs-inventario-service "publicar inventario_reservado"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"pago_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"process","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"inventario_reservado","saga.resultado":"pago_procesado"}
+- nestjs-pago-service | PRODUCER "publicar pago_procesado" | scope saga-pedidos-rmq | padre: nestjs-pago-service "procesar inventario_reservado"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"notificaciones_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"send","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"pago_procesado"}
+- nestjs-notificaciones-service | CONSUMER "procesar pago_procesado" | scope saga-pedidos-rmq | padre: nestjs-pago-service "publicar pago_procesado"
+    {"correlation_id":"cid-41e043cd","messaging.destination.name":"notificaciones_queue","messaging.message.conversation_id":"cid-41e043cd","messaging.operation.type":"process","messaging.system":"rabbitmq","pedido.id":1,"saga.evento":"pago_procesado","saga.resultado":"notificado"}
+
+Scopes en la traza: @opentelemetry/instrumentation-http, @opentelemetry/instrumentation-express, saga-pedidos-rmq  (no aparece @opentelemetry/instrumentation-amqplib)
+Atributo messaging.url presente: false
+
+## Cómo viaja el contexto (pruebas unitarias src/tracing-rmq.spec.ts, 8 pruebas en verde en los 4 servicios)
+- publicar: la cabecera AMQP traceparent = 00-<traceId del PRODUCER>-<spanId del PRODUCER>-01
+- consumir: el span CONSUMER tiene el mismo traceId y su padre es el PRODUCER; lo que publica el handler es hijo del CONSUMER
+- sin traceparent: traza nueva, el handler no falla; emit fallido: PRODUCER en ERROR

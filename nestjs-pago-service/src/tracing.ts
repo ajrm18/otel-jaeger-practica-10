@@ -49,6 +49,10 @@ const sdk = new NodeSDK({
       '@opentelemetry/instrumentation-express': {
         ignoreLayers: [/^middleware - /, /^router - /],
       },
+      // Paso 5: la propagación por RabbitMQ la hace tracing-rmq.ts (spans con el evento de la
+      // Saga, correlation_id, pedido.id y ERROR en Pago). La automática de amqplib se apaga para
+      // que no reescriba el traceparent ni publique messaging.url (usuario y host del broker).
+      '@opentelemetry/instrumentation-amqplib': { enabled: false },
       '@opentelemetry/instrumentation-http': {
         ignoreIncomingRequestHook: (req: IncomingMessage) => esRutaIgnorada(req.url),
         applyCustomAttributesOnSpan: nombrarSpanHttp,

@@ -1,11 +1,15 @@
 import { Controller, Inject } from '@nestjs/common';
+import type { Span } from '@opentelemetry/api';
 import {
   ClientProxy,
+  Ctx,
   EventPattern,
   MessagePattern,
   Payload,
+  RmqContext,
 } from '@nestjs/microservices';
 import { emitirEvento, logEvento } from './logger.js';
+import { procesarConTraza } from './tracing-rmq.js';
 
 export interface PedidoCreadoEvent {
   pedidoId: number;
@@ -53,10 +57,16 @@ export class AppController {
   // ---------- Saga coreografiada ----------
 
   // Paso 3: PedidoCreado -> reserva -> InventarioReservado
-  @EventPattern('pedido_creado')
-  reservarInventario(@Payload() data: PedidoCreadoEvent): void {
+  @EventPattern<string>('pedido_creado') // <string>: con @Ctx() Nest 12 no admite el overload tipado
+  reservarInventario(@Payload() data: PedidoCreadoEvent, @Ctx() ctx: RmqContext): void {
+    // Semana 10: span CONSUMER hijo del PRODUCER de Pedido (traceparent en las cabeceras).
+    procesarConTraza(ctx, 'pedido_creado', data, (span) => this.reservarConEvento(data, span));
+  }
+
+  private reservarConEvento(data: PedidoCreadoEvent, span: Span): void {
     const inicio = Date.now();
     const resultado = this.reservar(data);
+    span.setAttribute('saga.resultado', resultado.ok ? 'reservado' : 'rechazado');
     if (!resultado.ok) {
       // Sin evento de vuelta (tal como en la guía): el pedido queda en "Creado".
       logEvento({
@@ -86,10 +96,15 @@ export class AppController {
   }
 
   // Paso 6 y 7: compensación. PagoFallido -> revertirReserva -> InventarioLiberado
-  @EventPattern('pago_fallido')
-  revertirReserva(@Payload() data: PagoFallidoEvent): void {
+  @EventPattern<string>('pago_fallido') // <string>: con @Ctx() Nest 12 no admite el overload tipado
+  revertirReserva(@Payload() data: PagoFallidoEvent, @Ctx() ctx: RmqContext): void {
+    procesarConTraza(ctx, 'pago_fallido', data, (span) => this.compensar(data, span));
+  }
+
+  private compensar(data: PagoFallidoEvent, span: Span): void {
     const inicio = Date.now();
     const restaurado = this.liberar(data.correlationId);
+    span.setAttribute('saga.resultado', restaurado ? 'compensado' : 'omitido');
     logEvento({
       event_received: 'pago_fallido',
       event_emitted: 'inventario_liberado',

@@ -1,6 +1,9 @@
 import { Test } from '@nestjs/testing';
 import { of } from 'rxjs';
 import { AppController } from './app.controller.js';
+import { mensajeRmq, rmqContextFalso } from '../test/rmq-falso.js';
+
+const ctx = rmqContextFalso();
 
 describe('AppController (inventario-service)', () => {
   let controller: AppController;
@@ -35,13 +38,13 @@ describe('AppController (inventario-service)', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('reserva con stock suficiente: descuenta y emite inventario_reservado', () => {
-    controller.reservarInventario({ ...pedido(2), forzarFalloPago: true });
+    controller.reservarInventario({ ...pedido(2), forzarFalloPago: true }, ctx);
 
     expect(controller.consultarStock(1)).toBe(98);
-    expect(pagoEmit).toHaveBeenCalledWith('inventario_reservado', {
+    expect(pagoEmit).toHaveBeenCalledWith('inventario_reservado', mensajeRmq({
       ...pedido(2),
       forzarFalloPago: true,
-    });
+    }));
     expect(logs[0]).toMatchObject({
       service: 'inventario-service',
       event_received: 'pedido_creado',
@@ -52,7 +55,7 @@ describe('AppController (inventario-service)', () => {
   });
 
   it('rechaza sin stock suficiente: no descuenta ni emite (productoId 3, cantidad 50)', () => {
-    controller.reservarInventario(pedido(50, 3));
+    controller.reservarInventario(pedido(50, 3), ctx);
 
     expect(controller.consultarStock(3)).toBe(10);
     expect(pagoEmit).not.toHaveBeenCalled();
@@ -62,17 +65,17 @@ describe('AppController (inventario-service)', () => {
   });
 
   it('compensación: pago_fallido restaura el stock y emite inventario_liberado', () => {
-    controller.reservarInventario(pedido(5));
+    controller.reservarInventario(pedido(5), ctx);
     expect(controller.consultarStock(1)).toBe(95);
 
-    controller.revertirReserva(pedido(5));
+    controller.revertirReserva(pedido(5), ctx);
 
     expect(controller.consultarStock(1)).toBe(100);
-    expect(pedidoEmit).toHaveBeenCalledWith('inventario_liberado', {
+    expect(pedidoEmit).toHaveBeenCalledWith('inventario_liberado', mensajeRmq({
       pedidoId: 1,
       correlationId: 'cid-0000aaaa',
       motivo: 'Pago fallido',
-    });
+    }));
     expect(logs.at(-1)).toMatchObject({
       event_received: 'pago_fallido',
       event_emitted: 'inventario_liberado',
@@ -82,9 +85,9 @@ describe('AppController (inventario-service)', () => {
   });
 
   it('un pago_fallido repetido no vuelve a sumar stock', () => {
-    controller.reservarInventario(pedido(5));
-    controller.revertirReserva(pedido(5));
-    controller.revertirReserva(pedido(5));
+    controller.reservarInventario(pedido(5), ctx);
+    controller.revertirReserva(pedido(5), ctx);
+    controller.revertirReserva(pedido(5), ctx);
 
     expect(controller.consultarStock(1)).toBe(100);
     expect(logs.at(-1)).toMatchObject({ status: 'skipped' });
