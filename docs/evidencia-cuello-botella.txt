@@ -1,0 +1,48 @@
+# Evidencia del Paso 8: cuello de botella artificial en Inventario
+# 2026-11-30T00:47:07Z · Saga local · Jaeger 2.23.0
+
+Cambio TEMPORAL (sin commit) en nestjs-inventario-service/src/app.controller.ts, handler de pedido_creado:
+    await new Promise(resolve => setTimeout(resolve, 800)); // PASO 8 TEMPORAL
+(el handler pasa a async y procesarConTraza cierra el span CONSUMER cuando termina la promesa)
+
+Se enviaron 2 pedidos con el curl de la guía. El 1.º (cid-60063efb, traza b9e319e89b5dd72e857bd8c8b6dee858) fue el primer mensaje tras reiniciar
+y todos sus spans de publicación salieron lentos (canales AMQP en frío, 140-180 ms). Se usa el 2.º, en caliente:
+
+$ curl.exe -X POST http://localhost:3000/pedidos -H "Content-Type: application/json" -d "{\"productoId\":1,\"cantidad\":2}"
+{"id":2,"productoId":1,"cantidad":2,"estado":"Creado","correlationId":"cid-3857d94a","forzarFalloPago":false}
+
+## Traza con el delay · traceID c2dc9a7789931a7bddc24e3199a7e68b
+traceID c2dc9a7789931a7bddc24e3199a7e68b: 8 spans, 4 servicios (nestjs-notificaciones-service, nestjs-inventario-service, nestjs-pago-service, nestjs-pedido-service), duración 835.5 ms
+  inicio      duración  estado tipo      servicio                        span
+     0.0 ms       6.1 ms  UNSET  SERVER    nestjs-pedido-service           POST /pedidos
+     2.0 ms       4.3 ms  UNSET  INTERNAL  nestjs-pedido-service             request handler - /pedidos
+     4.0 ms       5.4 ms  UNSET  PRODUCER  nestjs-pedido-service               publicar pedido_creado
+    16.0 ms     806.0 ms  UNSET  CONSUMER  nestjs-inventario-service             procesar pedido_creado
+   821.0 ms       3.5 ms  UNSET  PRODUCER  nestjs-inventario-service               publicar inventario_reservado
+   832.0 ms       0.8 ms  UNSET  CONSUMER  nestjs-pago-service                       procesar inventario_reservado
+   832.0 ms       3.5 ms  UNSET  PRODUCER  nestjs-pago-service                         publicar pago_procesado
+   834.0 ms       0.5 ms  UNSET  CONSUMER  nestjs-notificaciones-service                 procesar pago_procesado
+
+## Duración de cada span, de mayor a menor (con delay vs. traza normal del Paso 6, 21e4811f55eff6934423522063e19924)
+| # | Servicio | Span | Con delay (ms) | Normal (ms) |
+|---|---|---|---|---|
+| 1 | nestjs-inventario-service | procesar pedido_creado | 806.0 | 0.6 |
+| 2 | nestjs-pedido-service | POST /pedidos | 6.1 | 4.1 |
+| 3 | nestjs-pedido-service | publicar pedido_creado | 5.4 | 4.3 |
+| 4 | nestjs-pedido-service | request handler - /pedidos | 4.3 | 3.1 |
+| 5 | nestjs-pago-service | publicar pago_procesado | 3.5 | 3.1 |
+| 6 | nestjs-inventario-service | publicar inventario_reservado | 3.5 | 3.1 |
+| 7 | nestjs-pago-service | procesar inventario_reservado | 0.8 | 0.7 |
+| 8 | nestjs-notificaciones-service | procesar pago_procesado | 0.5 | 0.4 |
+
+Span más largo: nestjs-inventario-service "procesar pedido_creado" con 806.0 ms (96 % de la traza de 835.5 ms); el segundo dura 6.1 ms.
+Traza normal del Paso 6: 14.1 ms en total; el mismo span duró 0.6 ms.
+
+## Reversión del delay (el cambio nunca se hizo commit)
+$ git checkout -- nestjs-inventario-service/src/app.controller.ts
+$ git diff --stat   (vacío = sin cambios pendientes)
+$ git status --short nestjs-inventario-service -> ''
+$ grep -rn "setTimeout(resolve, 800)\|PASO 8 TEMPORAL" nestjs-*/src nestjs-*/dist
+(sin coincidencias)
+$ git log -p --all -S "setTimeout(resolve, 800)" --oneline -- nestjs-*/src   (el delay nunca entró a un commit)
+(sin coincidencias)
