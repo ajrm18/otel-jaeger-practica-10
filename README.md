@@ -54,7 +54,7 @@ Cada publicación crea un span `PRODUCER` (`publicar <patrón>`) que inyecta `tr
 
 ## Ejecución local (Windows, PowerShell)
 
-Requisitos: Docker Desktop y Node 22 o superior. Los contenedores usan nombres y puertos propios para no chocar con los de otras prácticas.
+Requisitos: Docker Desktop y Node 24.9 o superior. La Saga funciona desde Node 22, pero productos-api usa NestJS 12, que es solo ESM, desde CommonJS, y su Jest necesita `require(esm)` nativo. En CI y Render: Node 22 para la Saga y 24 para productos-api. Los contenedores usan nombres y puertos propios para no chocar con los de otras prácticas.
 
 ```powershell
 docker run -d --name jaeger-p10   -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.23.0

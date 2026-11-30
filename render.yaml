@@ -34,8 +34,9 @@ services:
     healthCheckPath: /api/v1/health
     autoDeployTrigger: checksPass
     envVars:
+      # 24 y no 22: NestJS 12 es solo ESM y esta API es CommonJS (engines >=24, como en la P8).
       - key: NODE_VERSION
-        value: "22"
+        value: "24"
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL

@@ -21,12 +21,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        proyecto:
-          - nestjs-productos-api
-          - nestjs-pedido-service
-          - nestjs-inventario-service
-          - nestjs-pago-service
-          - nestjs-notificaciones-service
+        # productos-api usa NestJS 12 (solo ESM) desde CommonJS: Jest necesita require(esm) nativo,
+        # que llega en Node 24.9 (engines >=24, igual que en la P8). La Saga es ESM y usa Node 22.
+        include:
+          - { proyecto: nestjs-productos-api, node: "24" }
+          - { proyecto: nestjs-pedido-service, node: "22" }
+          - { proyecto: nestjs-inventario-service, node: "22" }
+          - { proyecto: nestjs-pago-service, node: "22" }
+          - { proyecto: nestjs-notificaciones-service, node: "22" }
     services:
       # Solo lo usa la e2e de productos-api (PostgreSQL real, como en la P8).
       postgres:
@@ -49,7 +51,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: ${{ matrix.proyecto }}/package-lock.json
       - run: npm ci
@@ -120,9 +122,10 @@ jobs:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://localhost:4318/v1/traces
     steps:
       - uses: actions/checkout@v5
+      # Node 24: lo exige productos-api; la Saga (engines >=22) también corre en 24.
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Instalar y compilar los 5 proyectos
         run: for p in nestjs-*/; do (cd "$p" && npm ci && npm run build); done
       - name: Esperar a Jaeger
