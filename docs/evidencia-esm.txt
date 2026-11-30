@@ -1,0 +1,34 @@
+# Evidencia del Paso 4: el problema de ESM en los servicios de la Saga
+# 2026-11-30T00:17:17Z · nestjs-pedido-service ("type": "module", module nodenext) · Node v26.1.0 · Jaeger 2.23.0
+
+Las dos corridas usan el MISMO dist/ (import './tracing.js' es la primera línea de main.ts).
+Tráfico en cada una: 3 × GET /pedidos (200) + GET /pedidos/999 (404).
+
+## A) Solo la primera línea de la guía, sin hook de ESM
+$ OTEL_ESM_HOOK=off OTEL_SERVICE_NAME=esm-prueba-a-sin-hook node dist/main.js
+Servicio esm-prueba-a-sin-hook: 0 trazas en los últimos 15 min
+Servicios conocidos por Jaeger: {"services":["jaeger","nestjs-productos-api","esm-prueba-b-con-hook"]}
+=> 0 trazas: el SDK arranca, pero en ESM las importaciones estáticas de main.js (NestJS, express, http) se
+   cargan ANTES de que se ejecute tracing.js, y require-in-the-middle nunca llega a parchearlas.
+
+## B) Con el hook de ESM (node --import ./dist/tracing.js, que registra @opentelemetry/instrumentation/hook.mjs)
+$ OTEL_SERVICE_NAME=esm-prueba-b-con-hook node --import ./dist/tracing.js dist/main.js
+Servicio esm-prueba-b-con-hook: 4 trazas en los últimos 15 min
+- traceID f1bc2f1fc6e842d623580ca4dfec0109 | raíz "GET /pedidos/:id" (esm-prueba-b-con-hook) | 6 spans | 1 servicios: esm-prueba-b-con-hook | 5.5 ms
+  inicio      duración  estado tipo      servicio                        span
+     0.0 ms       0.1 ms  UNSET  INTERNAL  esm-prueba-b-con-hook             middleware - <anonymous>
+     0.0 ms       0.0 ms  UNSET  INTERNAL  esm-prueba-b-con-hook             middleware - <anonymous>
+     1.0 ms       0.1 ms  UNSET  INTERNAL  esm-prueba-b-con-hook             middleware - jsonParser
+     1.0 ms       0.1 ms  UNSET  INTERNAL  esm-prueba-b-con-hook             middleware - urlencodedParser
+     1.0 ms       4.0 ms  UNSET  INTERNAL  esm-prueba-b-con-hook             request handler - /pedidos/:id
+     0.0 ms       5.5 ms  UNSET  SERVER    esm-prueba-b-con-hook           GET /pedidos/:id
+
+- traceID a1ae47ec969aac84d57b6ec1153b8595 | raíz "GET /pedidos" (esm-prueba-b-con-hook) | 6 spans | 1 servicios: esm-prueba-b-con-hook | 2.6 ms
+  inicio      duración  estado tipo      servicio                        span
+Scopes de instrumentación vistos: @opentelemetry/instrumentation-express, @opentelemetry/instrumentation-http
+=> spans HTTP (SERVER) y de Express en Pedido. Es la forma que se usa en render.yaml y en el CI.
+
+Aviso en Node 26 (no aparece en Node 22, la versión de Render y del CI):
+(node:21388) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+
+Ajuste posterior: los spans 'middleware - ...' de Express se filtran con ignoreLayers (ruido).

@@ -8,3 +8,6 @@ export const PEDIDO_QUEUE = 'pedido_queue';
 
 // Mismas opciones de cola en servidores y clientes (si difieren: PRECONDITION_FAILED).
 export const QUEUE_OPTIONS = { durable: false };
+
+// Semana 10: nombre del servicio en Jaeger (service.name de OpenTelemetry).
+export const OTEL_SERVICE_NAME = process.env.OTEL_SERVICE_NAME ?? 'nestjs-inventario-service';

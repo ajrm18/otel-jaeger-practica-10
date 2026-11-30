@@ -17,3 +17,6 @@ export function tasaFalloPago(): number {
   const tasa = Number(process.env.PAGO_TASA_FALLO ?? 0.4);
   return Number.isFinite(tasa) && tasa >= 0 && tasa <= 1 ? tasa : 0.4;
 }
+
+// Semana 10: nombre del servicio en Jaeger (service.name de OpenTelemetry).
+export const OTEL_SERVICE_NAME = process.env.OTEL_SERVICE_NAME ?? 'nestjs-pago-service';

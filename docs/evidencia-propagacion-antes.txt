@@ -1,0 +1,47 @@
+# Evidencia del Paso 5.1: propagación ANTES de escribir código manual
+# 2026-11-30T00:20:45Z · Saga local (RabbitMQ rabbitmq-p10 :5673, Jaeger 2.23.0) · servicios con node --import ./dist/tracing.js
+
+$ curl.exe -X POST http://localhost:3000/pedidos -H "Content-Type: application/json" -d "{\"productoId\":1,\"cantidad\":2}"
+{"id":1,"productoId":1,"cantidad":2,"estado":"Creado","correlationId":"cid-7579e866","forzarFalloPago":false}
+
+## Resultado por servicio (API v3 de Jaeger, última ventana de 10 min)
+Servicio nestjs-pedido-service: 1 trazas en los últimos 10 min
+- traceID 18b1fa38c97eb09ec16b9edcbd08b976 | raíz "POST /pedidos" (nestjs-pedido-service) | 8 spans | 4 servicios: nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service | 433.7 ms
+Servicio nestjs-inventario-service: 1 trazas en los últimos 10 min
+- traceID 18b1fa38c97eb09ec16b9edcbd08b976 | raíz "POST /pedidos" (nestjs-pedido-service) | 8 spans | 4 servicios: nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service | 433.7 ms
+Servicio nestjs-pago-service: 1 trazas en los últimos 10 min
+- traceID 18b1fa38c97eb09ec16b9edcbd08b976 | raíz "POST /pedidos" (nestjs-pedido-service) | 8 spans | 4 servicios: nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service | 433.7 ms
+Servicio nestjs-notificaciones-service: 1 trazas en los últimos 10 min
+- traceID 18b1fa38c97eb09ec16b9edcbd08b976 | raíz "POST /pedidos" (nestjs-pedido-service) | 8 spans | 4 servicios: nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service | 433.7 ms
+
+## RESULTADO: 1 traza (traceID 18b1fa38c97eb09ec16b9edcbd08b976) con los 4 service.name, no 4 trazas separadas
+traceID 18b1fa38c97eb09ec16b9edcbd08b976: 8 spans, 4 servicios (nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service), duración 433.7 ms
+  inicio      duración  estado tipo      servicio                        span
+     0.0 ms      78.3 ms  UNSET  SERVER    nestjs-pedido-service           POST /pedidos
+    48.0 ms      31.3 ms  UNSET  INTERNAL  nestjs-pedido-service             request handler - /pedidos
+   168.0 ms      28.7 ms  UNSET  PRODUCER  nestjs-pedido-service               publish <default>
+   200.0 ms       1.3 ms  UNSET  CONSUMER  nestjs-inventario-service             inventario_queue process
+   293.0 ms       6.4 ms  UNSET  PRODUCER  nestjs-inventario-service               publish <default>
+   309.0 ms       1.7 ms  UNSET  CONSUMER  nestjs-pago-service                       pago_queue process
+   427.0 ms       6.2 ms  UNSET  PRODUCER  nestjs-pago-service                         publish <default>
+   432.0 ms       1.7 ms  UNSET  CONSUMER  nestjs-notificaciones-service                 notificaciones_queue process
+
+## Por qué: la instrumentación de amqplib SÍ soporta amqplib 2.x
+nestjs-pedido-service: amqplib 2.3.1 (vía amqp-connection-manager 5.0.1) · @opentelemetry/instrumentation-amqplib 0.72.0
+nestjs-inventario-service: amqplib 2.3.1 (vía amqp-connection-manager 5.0.1) · @opentelemetry/instrumentation-amqplib 0.72.0
+nestjs-pago-service: amqplib 2.3.1 (vía amqp-connection-manager 5.0.1) · @opentelemetry/instrumentation-amqplib 0.72.0
+nestjs-notificaciones-service: amqplib 2.3.1 (vía amqp-connection-manager 5.0.1) · @opentelemetry/instrumentation-amqplib 0.72.0
+Rango soportado (node_modules/@opentelemetry/instrumentation-amqplib/dist/amqplib.mjs): supportedVersions = [">=0.5.5 <3"]
+La instrumentación parchea channel.publish/sendToQueue (inyecta traceparent en las cabeceras AMQP) y
+channel.consume (extrae el contexto y crea un span CONSUMER). Funciona porque el hook de ESM está activo (Paso 4):
+sin --import no se instrumenta nada (docs/evidencia-esm.txt).
+
+## Qué le falta a la propagación automática (por eso se agrega la manual del Paso 5.2)
+- Nombres genéricos: 'publish <default>' y '<cola> process'; no dicen qué evento de la Saga es (pedido_creado, pago_fallido...).
+- Sin atributos de negocio: ni correlation_id ni pedido.id; messaging.destination vacío (exchange por defecto).
+- Un pago rechazado no se marca: el span de Pago queda UNSET, no ERROR (pago_fallido es un publish normal).
+- messaging.url lleva la URL del broker (contraseña enmascarada como ':***@', pero usuario y host de CloudAMQP visibles).
+
+Atributos de un span automático:
+nestjs-inventario-service | inventario_queue process | @opentelemetry/instrumentation-amqplib
+{"messaging.destination":"","messaging.destination_kind":"topic","messaging.operation":"process","messaging.protocol":"AMQP","messaging.protocol_version":"0.9.1","messaging.rabbitmq.routing_key":"inventario_queue","messaging.system":"rabbitmq","messaging.url":"amqp://localhost:5673?heartbeat=5","server.address":"localhost","server.port":5673}

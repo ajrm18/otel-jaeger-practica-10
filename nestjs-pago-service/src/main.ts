@@ -1,3 +1,4 @@
+import './tracing.js'; // Semana 10: SIEMPRE la primera línea (antes de cargar NestJS)
 import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { AppModule } from './app.module.js';
