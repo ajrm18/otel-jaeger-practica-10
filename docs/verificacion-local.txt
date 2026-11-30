@@ -1,0 +1,15 @@
+# verificar-trazas · Jaeger http://localhost:16686 · Pedido http://localhost:3000 · productos-api http://localhost:3001
+# 2026-11-30T00:49:50.394Z
+       tráfico: GET http://localhost:3001/api/v1/productos -> HTTP 200
+[PASS] 1. Hay trazas de nestjs-productos-api
+       1 trazas; ej. e6ecc5221630c5f76e244381f3959d37 con span SERVER "GET /api/v1/productos"
+       cid-4bc4804f: el pago falló al azar, se envía otro pedido
+[PASS] 2. Los 4 servicios aparecen en una sola traza
+       traceID 64ebe3242048d4ccbd106ac1c9b8bc91 (cid-a4c17aad): 8 spans de 4 servicios
+[PASS] 3. Orden Pedido -> Inventario -> Pago -> Notificaciones (padre-hijo y startTime)
+       pedido -> inventario -> pago -> notificaciones
+[PASS] 4. Traza de compensación con ERROR en Pago (pago_fallido -> inventario_liberado)
+       traceID c30a042acd0f2e1a806c6ecf37e6b708 (cid-ff1936ca, forzarFalloPago): Pago ERROR "Pago rechazado por la pasarela", 10 spans hasta "procesar inventario_liberado"
+[PASS] 5. Ningún servicio reporta como unknown_service
+       servicios en Jaeger: nestjs-pedido-service, nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service, nestjs-productos-api, esm-prueba-b-con-hook, jaeger
+RESULTADO: PASS 5/5
