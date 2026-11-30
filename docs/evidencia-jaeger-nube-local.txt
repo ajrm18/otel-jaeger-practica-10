@@ -1,0 +1,29 @@
+# Prueba local de la imagen de Jaeger para Render (jaeger/Dockerfile)
+# 2026-11-30T01:18:47Z · docker run --name jaeger-nube-p10 -m 512m -e OTLP_TOKEN=<48 hex, aleatorio> -e PORT=10010
+# (el token de prueba se generó con crypto.randomBytes y no se guarda en el repositorio)
+
+Arranque sin OTLP_TOKEN:  {"service":"jaeger-p10","status":"error","error":"OTLP_TOKEN no definido o con menos de 24 caracteres"}
+Arranque con token corto: {"service":"jaeger-p10","status":"error","error":"OTLP_TOKEN no definido o con menos de 24 caracteres"}
+
+| Petición | HTTP |
+|---|---|
+| POST /v1/traces sin cabecera x-otlp-token | 401 |
+| POST /v1/traces con token incorrecto | 401 |
+| POST /v1/traces con token correcto | 200 |
+| POST /v1/metrics (con token) | 404 |
+| GET /api/ai/mcp/ (MCP de Jaeger) | 404 |
+| GET /salud (healthCheckPath) | 200 |
+| GET / (UI) | 200 |
+| GET /api/v3/services | 200 |
+
+Cabecera Server en la respuesta: '' (vacía: se quita)
+Memoria del contenedor tras las pruebas: 23.8MiB / 512MiB
+
+Exportación real desde nestjs-productos-api con OTEL_EXPORTER_OTLP_HEADERS="x-otlp-token=<token>":
+  token correcto   -> servicios en Jaeger: {"services":["prueba-con-token"]}  (sin líneas de error en el log)
+  token incorrecto -> el log de la app muestra una sola línea JSON:
+    {"service":"prueba-token-malo","componente":"opentelemetry","status":"error","nivel":"error","error":"Unauthorized"}
+  y la API siguió respondiendo 200 (la telemetría no tumba el servicio).
+
+Corrección durante la prueba: Jaeger 2.x se auto-instrumenta y por defecto exporta sus propias
+trazas a localhost:4317 (avisos 'connection refused' cada segundo). Se añadió service.telemetry.traces.level: none.

@@ -1,0 +1,56 @@
+# Jaeger 2.x para Render (plan free, 512 MB). Todo escucha solo en 127.0.0.1: el único puerto
+# público es el de Caddy ($PORT), que reparte /v1/traces (OTLP, con token) y la UI.
+# Almacenamiento en memoria con límite de trazas: se pierde todo al reiniciar o al dormir el
+# servicio (limitación conocida y aceptada para la práctica).
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+  telemetry:
+    resource:
+      attributes:
+        - name: service.name
+          value: jaeger
+    metrics:
+      level: none
+    # Sin auto-trazas de Jaeger (por defecto intenta exportarlas a localhost:4317).
+    traces:
+      level: none
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 127.0.0.1:13133
+
+  jaeger_query:
+    storage:
+      traces: memoria
+    http:
+      endpoint: 127.0.0.1:16686
+    grpc:
+      endpoint: 127.0.0.1:16685
+
+  jaeger_storage:
+    backends:
+      memoria:
+        memory:
+          max_traces: ${env:JAEGER_MAX_TRACES:-10000}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memoria

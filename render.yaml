@@ -1,0 +1,147 @@
+# Blueprint de Render · Práctica 10 (OpenTelemetry + Jaeger). 6 Web Services del plan free.
+# Todo lo secreto es sync: false: Render lo pide al conectar el Blueprint y no se versiona.
+#   OTLP_TOKEN (Jaeger) y OTEL_EXPORTER_OTLP_HEADERS ("x-otlp-token=<el mismo token>") en los 5 servicios Node.
+#   RABBITMQ_URL: amqps://... de la instancia CloudAMQP "practica-10" (nunca la de otras prácticas).
+#   DATABASE_URL: base Neon "practica-10" de productos-api (no la de apisemana2).
+# autoDeployTrigger: checksPass -> Render solo despliega si el CI de GitHub pasa.
+# Si Render asigna otro subdominio, se corrigen las URLs en el panel (Environment) de cada servicio.
+services:
+  # Jaeger 2.x + Caddy: un solo puerto público ($PORT). /v1/traces exige x-otlp-token; el resto es la UI.
+  - type: web
+    name: ajrm18-p10-jaeger
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./jaeger/Dockerfile
+    dockerContext: ./jaeger
+    healthCheckPath: /salud
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: OTLP_TOKEN
+        sync: false
+      - key: JAEGER_MAX_TRACES
+        value: "10000"
+
+  - type: web
+    name: ajrm18-p10-productos-api
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: nestjs-productos-api
+    # --include=dev: con NODE_ENV=production npm ci omite @nestjs/cli y typescript (igual que en la P8).
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/main
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        value: nestjs-productos-api
+      - key: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+        value: https://ajrm18-p10-jaeger.onrender.com/v1/traces
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+
+  # Saga coreografiada (P7). ESM: el SDK se carga con --import para registrar el hook (Paso 4).
+  - type: web
+    name: ajrm18-p10-pedido
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: nestjs-pedido-service
+    buildCommand: npm ci && npm run build
+    startCommand: node --import ./dist/tracing.js dist/main.js
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: RABBITMQ_URL
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        value: nestjs-pedido-service
+      - key: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+        value: https://ajrm18-p10-jaeger.onrender.com/v1/traces
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      # GET /estado-servicios despierta a los demás antes de la demo (el orquestador de la P7 no se copia).
+      - key: INVENTARIO_HEALTH_URL
+        value: https://ajrm18-p10-inventario.onrender.com/health
+      - key: PAGO_HEALTH_URL
+        value: https://ajrm18-p10-pago.onrender.com/health
+      - key: NOTIFICACIONES_HEALTH_URL
+        value: https://ajrm18-p10-notificaciones.onrender.com/health
+
+  - type: web
+    name: ajrm18-p10-inventario
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: nestjs-inventario-service
+    buildCommand: npm ci && npm run build
+    startCommand: node --import ./dist/tracing.js dist/main.js
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: RABBITMQ_URL
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        value: nestjs-inventario-service
+      - key: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+        value: https://ajrm18-p10-jaeger.onrender.com/v1/traces
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+
+  - type: web
+    name: ajrm18-p10-pago
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: nestjs-pago-service
+    buildCommand: npm ci && npm run build
+    startCommand: node --import ./dist/tracing.js dist/main.js
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: RABBITMQ_URL
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        value: nestjs-pago-service
+      - key: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+        value: https://ajrm18-p10-jaeger.onrender.com/v1/traces
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
+      # Probabilidad de fallo del pago (la guía usa Math.random() > 0.4).
+      - key: PAGO_TASA_FALLO
+        value: "0.4"
+
+  - type: web
+    name: ajrm18-p10-notificaciones
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: nestjs-notificaciones-service
+    buildCommand: npm ci && npm run build
+    startCommand: node --import ./dist/tracing.js dist/main.js
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: RABBITMQ_URL
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        value: nestjs-notificaciones-service
+      - key: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+        value: https://ajrm18-p10-jaeger.onrender.com/v1/traces
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false

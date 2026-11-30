@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  proyectos:
+    name: ${{ matrix.proyecto }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        proyecto:
+          - nestjs-productos-api
+          - nestjs-pedido-service
+          - nestjs-inventario-service
+          - nestjs-pago-service
+          - nestjs-notificaciones-service
+    services:
+      # Solo lo usa la e2e de productos-api (PostgreSQL real, como en la P8).
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: productos_db
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/productos_db
+      NODE_ENV: test
+    defaults:
+      run:
+        working-directory: ${{ matrix.proyecto }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ${{ matrix.proyecto }}/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:e2e
+      - name: Dependencias de producción sin vulnerabilidades altas
+        run: npm audit --omit=dev --audit-level=high
+      - name: Compatibilidad de esquemas (P8)
+        if: matrix.proyecto == 'nestjs-productos-api'
+        run: |
+          node check-compatibility.js src/productos/schemas/producto.schema.json src/productos/schemas/producto.schema.v2.json | grep -q '"compatible": true'
+          node check-compatibility.js src/productos/schemas/producto.schema.v2.json src/productos/schemas/producto.schema.v3-breaking.json | grep -q '"compatible": false'
+
+  jaeger-imagen:
+    name: imagen de Jaeger para Render (proxy con token)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Construir
+        run: docker build -t jaeger-p10 jaeger
+      - name: Sin OTLP_TOKEN no arranca
+        run: "! docker run --rm jaeger-p10"
+      - name: Rutas del proxy
+        run: |
+          TOKEN=$(openssl rand -hex 24)
+          docker run -d --name jaeger -m 512m -e OTLP_TOKEN="$TOKEN" -p 10000:10000 jaeger-p10
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:10000/salud && break; sleep 2; done
+          codigo() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          test "$(codigo -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:10000/v1/traces)" = 401
+          test "$(codigo -X POST -H 'Content-Type: application/json' -H 'x-otlp-token: incorrecto' -d '{}' http://localhost:10000/v1/traces)" = 401
+          test "$(codigo -X POST -H 'Content-Type: application/json' -H "x-otlp-token: $TOKEN" -d '{"resourceSpans":[]}' http://localhost:10000/v1/traces)" = 200
+          test "$(codigo http://localhost:10000/api/ai/mcp/)" = 404
+          test "$(codigo http://localhost:10000/api/v3/services)" = 200
+          test "$(codigo http://localhost:10000/)" = 200
+      - name: Logs
+        if: always()
+        run: docker logs jaeger 2>&1 | tail -n 20
+
+  trazas:
+    name: verificar-trazas (E2E con RabbitMQ y Jaeger)
+    needs: proyectos
+    runs-on: ubuntu-24.04
+    services:
+      rabbitmq:
+        image: rabbitmq:3-management
+        ports: ["5672:5672", "15672:15672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      jaeger:
+        image: jaegertracing/jaeger:2.23.0
+        ports: ["16686:16686", "4318:4318"]
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: productos_db
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RABBITMQ_URL: amqp://localhost:5672
+      RABBITMQ_API: http://localhost:15672
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://localhost:4318/v1/traces
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Instalar y compilar los 5 proyectos
+        run: for p in nestjs-*/; do (cd "$p" && npm ci && npm run build); done
+      - name: Esperar a Jaeger
+        run: for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:16686/api/v3/services && exit 0; sleep 2; done; exit 1
+      - name: Levantar productos-api (:3001) y la Saga (:3000)
+        run: |
+          mkdir -p logs
+          (cd nestjs-productos-api && DATABASE_URL=postgresql://postgres:postgres@localhost:5432/productos_db PORT=3001 nohup node dist/main > ../logs/productos-api.log 2>&1 &)
+          bash scripts/levantar-saga.sh
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3001/api/v1/health && break; sleep 2; done
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"nombre":"Teclado mecanico","precio":45.5}' http://localhost:3001/api/v1/productos
+      - name: verificar-trazas
+        run: node scripts/verificar-trazas.mjs --jaeger http://localhost:16686 --pedido http://localhost:3000 --productos http://localhost:3001
+      - name: Logs
+        if: always()
+        run: tail -n 30 logs/*.log

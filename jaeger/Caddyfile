@@ -1,0 +1,45 @@
+# Proxy inverso de Jaeger en Render: Render expone UN solo puerto ($PORT) y Jaeger usa dos
+# (16686 UI/API de consulta y 4318 OTLP). Caddy los reparte por ruta.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:{$PORT:10000} {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	# OTLP/HTTP: solo con la cabecera x-otlp-token correcta (nadie más puede enviar trazas).
+	handle /v1/traces {
+		@autorizado header X-Otlp-Token {$OTLP_TOKEN}
+		handle @autorizado {
+			reverse_proxy 127.0.0.1:4318
+		}
+		respond "OTLP requiere la cabecera x-otlp-token" 401
+	}
+
+	# Métricas y logs OTLP no se aceptan (Jaeger solo guarda trazas).
+	handle /v1/* {
+		respond 404
+	}
+
+	# Endpoint MCP de Jaeger 2.x (/api/ai/mcp/): no se publica.
+	handle /api/ai/* {
+		respond 404
+	}
+
+	# Health check de Render: estado real del colector (healthcheckv2).
+	handle /salud {
+		rewrite * /status
+		reverse_proxy 127.0.0.1:13133
+	}
+
+	# UI y API de consulta (/api/v3): públicas, de solo lectura, para el docente.
+	handle {
+		reverse_proxy 127.0.0.1:16686
+	}
+}
