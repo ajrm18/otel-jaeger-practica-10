@@ -1,0 +1,14 @@
+# Dependencias y compilados
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+
+# Logs locales de las pruebas
+logs/
+*.log
