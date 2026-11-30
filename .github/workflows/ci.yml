@@ -76,10 +76,19 @@ jobs:
         run: docker build -t jaeger-p10 jaeger
       - name: Sin OTLP_TOKEN no arranca
         run: "! docker run --rm jaeger-p10"
-      - name: Rutas del proxy
+      # Render no concede capabilities: con cap_net_bind_service en /usr/bin/caddy el deploy fallaba
+      # con "caddy: Operation not permitted" (salida 126). Se comprueba el binario y el arranque.
+      - name: Caddy sin file capabilities
+        run: |
+          caps=$(docker run --rm --user root --entrypoint sh jaeger-p10 -c 'apk add -q --no-cache libcap >/dev/null && getcap /usr/bin/caddy')
+          echo "getcap: '${caps}'"
+          test -z "$caps"
+      - name: Rutas del proxy (sin capabilities, como en Render)
         run: |
           TOKEN=$(openssl rand -hex 24)
-          docker run -d --name jaeger -m 512m -e OTLP_TOKEN="$TOKEN" -p 10000:10000 jaeger-p10
+          docker run -d --name jaeger --cap-drop ALL --security-opt no-new-privileges -m 512m -e OTLP_TOKEN="$TOKEN" -p 10000:10000 jaeger-p10
+          sleep 3
+          test "$(docker inspect -f '{{.State.Running}}' jaeger)" = true
           for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:10000/salud && break; sleep 2; done
           codigo() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
           test "$(codigo -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:10000/v1/traces)" = 401

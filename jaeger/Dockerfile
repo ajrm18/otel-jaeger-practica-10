@@ -14,7 +14,15 @@ ENV GOMEMLIMIT=380MiB \
     JAEGER_MAX_TRACES=10000 \
     PORT=10000
 
-RUN chmod 0755 /usr/local/bin/arrancar.sh /usr/local/bin/jaeger \
+# La imagen oficial de Caddy trae la file capability cap_net_bind_service=ep en /usr/bin/caddy
+# (para abrir :80/:443 sin root). Si el entorno no concede esa capability (Render, o
+# docker run --cap-drop ALL), execve falla: "caddy: Operation not permitted", salida 126.
+# Caddy escucha en $PORT=10000 (>1024), así que no la necesita: se quita y se comprueba.
+RUN apk add --no-cache libcap \
+    && setcap -r /usr/bin/caddy \
+    && test -z "$(getcap /usr/bin/caddy)" \
+    && apk del libcap \
+    && chmod 0755 /usr/local/bin/arrancar.sh /usr/local/bin/jaeger \
     && addgroup -S jaeger && adduser -S -G jaeger jaeger \
     && mkdir -p /data/caddy /config/caddy && chown -R jaeger:jaeger /data /config
 USER jaeger
