@@ -73,3 +73,26 @@ RESULTADO: FAIL 5/6
 Chequeo 6: Pedido ya publica client.address="redactada"; productos-api NO se redesplegó sola: 8 sondeos entre
 06:05 y 06:11 UTC siguieron mostrando la IP. Requiere Manual Deploy de ajrm18-p10-productos-api y reiniciar Jaeger
 (Manual Deploy) para borrar de la memoria las trazas que ya tienen la IP.
+
+## Verificación final tras el Manual Deploy de productos-api y Jaeger (2026-12-01)
+Todos los servicios en 8c04cf2 o posterior (comprobado por Anthony en Events). Jaeger reiniciado: start_time 2026-12-01T00:40:04Z (memoria vacía).
+$ /estado-servicios -> {"pedido":"ok","inventario":"ok","pago":"ok","notificaciones":"ok","orquestador":"no configurado","jaeger":"ok"}
+$ /api/v1/health -> {"status":"ok","baseDatos":"conectada"}
+# verificar-trazas · Jaeger https://ajrm18-p10-jaeger.onrender.com · Pedido https://ajrm18-p10-pedido.onrender.com · productos-api https://ajrm18-p10-productos-api.onrender.com
+# 2026-12-01T00:43:20.889Z
+       tráfico: GET https://ajrm18-p10-productos-api.onrender.com/api/v1/productos -> HTTP 200
+[PASS] 1. Hay trazas de nestjs-productos-api (de esta corrida)
+       ej. 741d7407b049fa29266e37c4c28f24a9 con span SERVER "GET /api/v1/productos"
+       cid-b4cc4895: el pago falló al azar, se envía otro pedido
+[PASS] 2. Los 4 servicios aparecen en una sola traza
+       traceID bf6189195b68a95fd0579068781953e6 (cid-fb322677): 8 spans de 4 servicios
+[PASS] 3. Orden Pedido -> Inventario -> Pago -> Notificaciones (padre-hijo y startTime)
+       pedido -> inventario -> pago -> notificaciones
+[PASS] 4. Traza de compensación con ERROR en Pago (pago_fallido -> inventario_liberado)
+       traceID 51e5848616f0394889ce6f9d717c63dc (cid-7f805a99, forzarFalloPago): Pago ERROR "Pago rechazado por la pasarela", 10 spans hasta "procesar inventario_liberado"
+[PASS] 5. Ningún servicio reporta como unknown_service
+       servicios en Jaeger: nestjs-inventario-service, nestjs-pago-service, nestjs-notificaciones-service, nestjs-pedido-service, nestjs-productos-api
+[PASS] 6. Los spans HTTP SERVER no publican la IP del cliente
+       2 spans SERVER revisados (productos-api y Pedido); client.address = "redactada"
+RESULTADO: PASS 6/6
+Barrido de todos los spans SERVER guardados en Jaeger tras la corrida: spans SERVER en Jaeger: 6 · con IP del cliente: 0

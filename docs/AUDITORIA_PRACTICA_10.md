@@ -43,7 +43,7 @@ Los proyectos originales de las prácticas anteriores (solo lectura) y las audit
 | Informativa | 7 | P10-09 … P10-15 |
 | **Total** | **15** | P10-02 y P10-03 se corrigieron durante el despliegue, antes de esta auditoría |
 
-**Después de las correcciones (sección 12):** quedan abiertos 0 Críticos, 0 Altos, 0 Medios y 0 Bajos en el código. En la nube, P10-01 depende de un Manual Deploy de productos-api. Las 7 Informativas se mantienen como decisiones aceptadas.
+**Después de las correcciones (sección 12):** quedan abiertos 0 Críticos, 0 Altos, 0 Medios y 0 Bajos, en el código y en la nube. Las 7 Informativas se mantienen como decisiones aceptadas.
 
 ### Resultados de los comandos (clon limpio, `b22ebae`)
 
@@ -108,7 +108,7 @@ flowchart LR
 - **Causa:** la auto-instrumentación HTTP registra por defecto la dirección del cliente, y nadie revisó qué atributos se publican.
 - **Impacto:** cualquiera que abra el enlace de Jaeger ve la IP de cada persona que usó la API o la Saga (el docente, el autor, terceros). Es un dato personal expuesto sin necesidad.
 - **Recomendación:** en `applyCustomAttributesOnSpan`, sobrescribir `client.address` (y `http.client_ip` del semconv antiguo) con un valor redactado; agregar una prueba y reiniciar Jaeger para borrar las trazas que ya tienen la IP.
-- **Estado:** **Corregido** en `0363129` (código). Verificado en local, en el CI (chequeo 6 de `verificar-trazas`, PASS) y en Pedido en la nube. productos-api en la nube está **pendiente de Manual Deploy** (Render no la redesplegó sola), y Jaeger debe reiniciarse para borrar las trazas antiguas con la IP.
+- **Estado:** **Corregido** en `0363129`. Verificado en local, en el CI y en la nube: tras el Manual Deploy de productos-api y el reinicio de Jaeger (2026-12-01), el chequeo 6 da PASS y ninguno de los spans SERVER guardados en Jaeger tiene la IP.
 
 #### P10-02 · El deploy de Jaeger en Render fallaba: Caddy con `cap_net_bind_service`
 - **Archivo y línea:** `jaeger/Dockerfile` (antes de `d8e2997`).
@@ -304,7 +304,7 @@ Por indicación del autor, se corrigieron todos los hallazgos de Crítica a Baja
 
 | ID | Severidad | Estado | Commit | Verificación |
 |---|---|---|---|---|
-| P10-01 | Alta | Corregido (código); nube parcial | `0363129` | Prueba unitaria y chequeo 6 PASS en local y en el CI. En la nube, Pedido redacta la IP y productos-api espera un Manual Deploy |
+| P10-01 | Alta | Corregido | `0363129` | Prueba unitaria y chequeo 6 PASS en local, en el CI y en la nube (tras el Manual Deploy de productos-api y Jaeger) |
 | P10-02 | Alta | Corregido antes de la auditoría | `d8e2997` | Jaeger Live en Render; el CI arranca la imagen con `--cap-drop ALL` |
 | P10-03 | Alta | Corregido antes de la auditoría | `d94caa3` | Jaeger Live con el token pegado; el CI usa un token terminado en `" \r\n"` |
 | P10-04 | Media | Corregido | `d073056` | 0 avisos en local y en el CI |
@@ -333,6 +333,7 @@ Por indicación del autor, se corrigieron todos los hallazgos de Crítica a Baja
 | Imagen de Jaeger (`--cap-drop ALL`, token con CRLF) | salud 200; 0 avisos de `4317`; 0 warn/error |
 | CI run 46362075483 | 7/7 jobs en verde; `verificar-trazas` PASS 6/6; `avisos: 0` |
 | `verificar-trazas` local | PASS 6/6 (trace único `8cc0029d…`, compensación `8e1aefeb…`) |
-| `verificar-trazas` nube | **FAIL 5/6**: el chequeo 6 falla solo por productos-api, que sigue con el código anterior. Trace único `ebaab436…`, compensación `beb1e484…` |
+| `verificar-trazas` nube (antes del Manual Deploy) | FAIL 5/6: el chequeo 6 falla solo por productos-api, que seguía con el código anterior. Trace único `ebaab436…`, compensación `beb1e484…` |
+| `verificar-trazas` nube (después del Manual Deploy, 2026-12-01) | **PASS 6/6**. Trace único `bf6189195b68a95fd0579068781953e6`, compensación `51e5848616f0394889ce6f9d717c63dc`; 0 spans SERVER con la IP |
 
-**Acción pendiente del autor:** Manual Deploy de `ajrm18-p10-productos-api` y después de `ajrm18-p10-jaeger`, para vaciar la memoria con las trazas antiguas. Luego hay que repetir `verificar-trazas` contra la nube.
+**Cierre (2026-12-01):** el autor hizo el Manual Deploy de `ajrm18-p10-productos-api` y de `ajrm18-p10-jaeger`, y comprobó que los demás servicios estuvieran en `8c04cf2` o posterior. Tras despertar todo con `/estado-servicios`, `verificar-trazas` contra la nube dio **PASS 6/6**.
